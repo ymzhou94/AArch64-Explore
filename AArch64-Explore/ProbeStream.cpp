@@ -2,20 +2,18 @@
 //  CProbeStream.cpp
 //  AArch64-Explore
 //
-//  Created by Maynard Handley on 10/22/21.
+//  由 Maynard Handley 创建于 10/22/21。
 //
 
 /*
-	This file holds two probes,
-	First is McCalpin's classic stream, with the minimum modifications
-	required to get it to compile and be useful (large enough size).
+	此文件包含两个探测测试（probe）：
+	第一个是 McCalpin 经典的 STREAM 基准测试，仅做了最少量的修改，
+	使其能够编译并具有实用价值（足够大的数据规模）。
 
-	Second is my variant; same ideas but running over a range of regions
-	se we can see bandwidth from different caches, up to DRAM.
-	Yeah, the second version is a rats nest of C++ elements pointing into each
-	other is a highly unstructured way! I refactored it three times as I kept
-	adding functionality, and lost interest in yet another refactoring to
-	clean it up.
+	第二个是我的变体版本；思路相同，但在一系列不同大小的内存区域上运行，
+	以便我们能观察到从各级缓存直到 DRAM 的带宽变化。
+	没错，第二个版本由一堆杂乱无章、互相指向的 C++ 元素拼凑而成，结构非常松散！
+	随着不断添加新功能，我重构了三次，但实在提不起兴趣再做一次重构来清理它了。
 */
 #include <algorithm>
 #include <numeric>
@@ -28,30 +26,28 @@
 #include "Probes.h"
 #include "m1cycles.h"
 
-//For god knows what reason some of the (nowhere defined...) inline assembly that
-// is accepted by Clang under optimized compile is not accepted under debug
-// compile. I don;t have time to waste with this shit, so just do the easy thing
-// and block it out when it gets in the way.
+//不知出于什么原因，某些（并未在任何地方定义过的……）内联汇编
+// 在开启优化编译时能被 Clang 接受，而在 Debug 编译下却无法通过。
+// 我没时间在这种破事上浪费精力，所以干脆图省事，在它碍事时将其屏蔽掉。
 #define ALLOW_ASM 0
 
 //=============================================================================
 
 void PerformStreamProbe(){
 /*
-	Essentially John D. McCalpin's STREAM benchmark, but I removed various
-	crud I don't care about like OMP support.
-	These results should be comparable to standard STREAM results.
+	本质上这就是 John D. McCalpin 的 STREAM 基准测试，但我删掉了各种
+	我不关心的杂项代码，比如 OMP 支持。
+	这些测试结果应当与标准 STREAM 结果具有可比性。
 
-	I include them mainly for the sake of comparison.
-	If you want to run this on anything but an M1, you need to figure out
-	some appropriate timing scheme; I just used cycle count and assumed
-	P core at maximum frequency.
-	The probes you probably want to run are the variants of these that
-	generate bandwidth curves for a variety of different access patterns.
+	我把它们包含进来主要是为了作对比。
+	如果你想在除 M1 之外的其他设备上运行它，你需要自行设计合适的计时方案；
+	我这里只是简单地使用了周期计数，并假设 P-core 运行在最高频率下。
+	你真正想运行的探测测试，大概是那些能针对各种不同访存模式
+	生成带宽曲线的变体版本。
 	
-	The results below give ~60GB/s for all the access patterns.
-	You might think 10MB buffer is too small given the SLC; I bumped it to
-	40MB and same results.
+	下面的结果显示所有访存模式下的带宽都约为 60GB/s。
+	考虑到 SLC 的大小，你可能会觉得 10MB 的缓冲区太小了；我把它增大到
+	40MB，测得的结果是一样的。
  */
 
 # define HLINE "-------------------------------------------------------------\n"
@@ -110,33 +106,33 @@ void PerformStreamProbe(){
 	    a[j] = 1.0; b[j] = 2.0; c[j] = 0.0;
 	}
 
-    /*	--- MAIN LOOP --- repeat test cases NTIMES times --- */
+    /*	--- 主循环 --- 将测试用例重复执行 NTIMES 次 --- */
     PerformanceCounters pc;
     double cycles[4][NTIMES];
     
     for(int k=0; k<NTIMES; k++){
-    	//Copy
+    	//Copy（复制）
 		pc=get_counters();
 		for(int j=0; j<STREAM_ARRAY_SIZE; j++)
 	    	c[j] = a[j];
 		pc-=get_counters();
 		cycles[0][k]=pc.cycles();
 
-		//Scale
+		//Scale（缩放）
 		pc=get_counters();
 		for(int j=0; j<STREAM_ARRAY_SIZE; j++)
 		    b[j] = scalar*c[j];
 		pc-=get_counters();
 		cycles[1][k]=pc.cycles();
 
-		//Add
+		//Add（加法）
 		pc=get_counters();
 		for(int j=0; j<STREAM_ARRAY_SIZE; j++)
 		    c[j] = a[j]+b[j];
 		pc-=get_counters();
 		cycles[2][k]=pc.cycles();
 	
-		//Triad
+		//Triad（三元乘加）
 		pc=get_counters();
 		for(int j=0; j<STREAM_ARRAY_SIZE; j++)
 		    a[j] = b[j] + scalar*c[j];
@@ -144,9 +140,9 @@ void PerformStreamProbe(){
 		cycles[3][k]=pc.cycles();
 	}
 
-    /*	--- SUMMARY --- */
+    /*	--- 汇总 --- */
 
-    for(int k=1; k<NTIMES; k++){ // note -- skip first iteration
+    for(int k=1; k<NTIMES; k++){ // 注意：跳过第一次迭代
 		for(int j=0; j<4; j++){
 			avgtime[j]+=cycles[j][k];
 			mintime[j] =min(mintime[j], cycles[j][k]);
@@ -174,10 +170,10 @@ void PerformStreamProbe(){
 //=============================================================================
 //=============================================================================
 
-//I switched from double to uint64_t.
-// Doesn't affect bandwidth but makes other manipulations easier to code.
-//const int STREAM_ARRAY_SIZE=70_M+8; //70 million elements, even one array covers .5GB
-const int STREAM_ARRAY_SIZE=(34179*16_kiB+11*64+16)/8; //70 million elements, even one array covers .5GB
+//我从 double 切换到了 uint64_t。
+// 这不会影响带宽，但能让其他操作更易于编写代码。
+//const int STREAM_ARRAY_SIZE=70_M+8; //7000 万个元素，即使单个数组也覆盖了 0.5GB
+const int STREAM_ARRAY_SIZE=(34179*16_kiB+11*64+16)/8; //7000 万个元素，即使单个数组也覆盖了 0.5GB
 
 typedef uint64_t STREAM_TYPE;
 
@@ -192,7 +188,7 @@ struct PerformBandwidthStruct{
 
 	//.........................................................................
 	PerformBandwidthStruct(bool fAllZeros=false){
-		//Fill the arrays with something.
+		//用某些数值填充数组。
 		if(fAllZeros){
 			a.fill(0); b.fill(0); c.fill(0); d.fill(0);
 			scalar=0;
@@ -201,57 +197,51 @@ struct PerformBandwidthStruct{
 			scalar=5;
 		};
 
-		//Create a geometric series of lengths to test, to cover
-		// from within L1 out to DRAM.
+		//创建一个等比数列的长度序列用于测试，以覆盖
+		// 从 L1 内部一直到 DRAM 的范围。
 		for(auto length=1024; length<STREAM_ARRAY_SIZE; ){
 			arrayLengths.push_back(length);
 			
-			//We want the inner count to amortize the cost of the performance
-			// counter calls; The outer count is for statistics.
+			//我们希望通过内层计数来均摊性能计数器调用的开销；
+			// 外层计数则用于统计。
 			auto ic=max<int>(1, 10_M/length);
 			innerCount.push_back(ic);
 			
-			//Bump length and round up to a cacheline length.
+			//增大 length 并向上对齐到 cache line 长度。
 			length*=1.4;
 			length=length+8-(length%8);
 		};
 	};
 	//-------------------------------------------------------------------------
-/*	We want to test cache associativity.
-	Idea is to perform loads separated by a varying distance and see how the
-	bandwidth changes.
-	Assumption is that if, say, associativity is four, and cache line is 64B,
-	then loads separated by 64B can run at four per cycle (actually maximum of
-	three, further reduced by possible bank collisions);
-	whereas if loads are separated by 128B=2*64B then the maximum rate possible
-	is two per cycle; and
-	if loads are separated by 256B=4*64B then the maximum rate possible is
-	one per cycle.
+/*	我们想要测试缓存相联度（cache associativity）。
+	思路是以不同的步长间隔执行加载（load）操作，并观察带宽如何变化。
+	假设如果相联度为 4，且 cache line 大小为 64B，
+	那么间隔为 64B 的加载操作可以以每周期 4 次的速率运行（实际上最多为 3 次，
+	并且还可能因 bank 冲突而进一步降低）；
+	而如果加载操作间隔为 128B=2*64B，则可能的最大速率为每周期 2 次；
+	如果加载操作间隔为 256B=4*64B，则可能的最大速率为每周期 1 次。
 	
-	We have 2048 lines, so 1024 double-lines, and 512 quad-lines.
-	We can unroll the code something large, say 128x while staying in-cache.
-	Some of the operations we want to test have constrained ranges, essentially
-	an address of the form [x, #] where # can range from -1024 to, I think, 992.
-	To deal with this we first bias our base address by 1024, then we use a skeleton
-	of the form
+	我们有 2048 个 cache line，即 1024 个双倍行和 512 个四倍行。
+	我们可以把代码展开到相当大的倍数，比如在保持 cache 命中的同时展开 128 倍。
+	我们要测试的一些操作具有受限的寻址偏移范围，本质上是形如 [x, #] 的地址，
+	其中 # 的取值范围大约为 -1024 到 992。
+	为了解决这个问题，我们首先将基地址偏移 1024，然后使用形如
 	ld [x, #]
-	Where, if the skip is 256, the best we can do is
+	的指令骨架。
+	其中，如果步长（skip）为 256，我们能做到的最好范围就是
 	-4..3 (-1024..768)
 	
-	This gives us a skeleton of 8 load instructions which will work for
-	all forms of interest, and which then needs to increment the base address.
-	Sixteen such (skeleton+address update) give us an inner loop fragment with
-	128 entries.
+	这为我们提供了一个包含 8 条加载指令的骨架，它适用于所有我们关注的形式，
+	之后只需递增基地址即可。
+	16 个这样的（骨架+地址更新）组合就构成了包含 128 个表项的内层循环片段。
 	
-	In the assembly, we use the clobber form (the final :"1") to indicate that
-	we are overwriting register w/x1. The syntax does not allow either "w1" or "x1"!
-	To make use of the template argument, N, we need to indicate that the input
-	value N is a constant argument.
-	The line [N] "n" (N) does this.
-	The first [N] says we want to use this argument in the assembly by name [N]
-	The second "n" says it's a COMPILE-TIME constant (so can be used as an offset).
-	The final (N) says what the compiler should associate (compiler variable N)
-	  with the assembly variable, ie with %1 aka %[N].
+	在汇编中，我们使用 clobber 形式（末尾的 :"1"）来表明我们正在覆写
+	寄存器 w/x1。语法上既不允许写 "w1" 也不允许写 "x1"！
+	为了使用模板参数 N，我们需要指明输入值 N 是一个常量参数。
+	[N] "n" (N) 这一行就是做这件事的。
+	第一个 [N] 表示我们希望在汇编中通过名称 [N] 来使用该参数，
+	第二个 "n" 表示它是一个编译期（COMPILE-TIME）常量（因此可以用作偏移量），
+	最后的 (N) 告诉编译器将什么（即编译器变量 N）与汇编变量（即 %1，亦即 %[N]）关联起来。
 */
 
 #define kLSULoopCount (1000*1000*1)
@@ -269,8 +259,8 @@ struct PerformBandwidthStruct{
 			::[addr0] "r" (addr0), [N] "n" (N)	\
 			: "1"								\
 			); addr0+=8*N;
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_B(size_t){
 		auto loopCount=1*kLSULoopCount;
@@ -301,8 +291,8 @@ void TestLD_B(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -321,8 +311,8 @@ void TestLD_B(size_t){
 			: "1"								\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_H(size_t){
 		auto loopCount=kLSULoopCount;
@@ -353,8 +343,8 @@ void TestLD_H(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -373,8 +363,8 @@ void TestLD_H(size_t){
 			: "1"								\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_W(size_t){
 		auto loopCount=kLSULoopCount;
@@ -405,8 +395,8 @@ void TestLD_W(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -425,8 +415,8 @@ void TestLD_W(size_t){
 			: "1"								\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_X(size_t){
 		auto loopCount=kLSULoopCount;
@@ -457,8 +447,8 @@ void TestLD_X(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -477,8 +467,8 @@ void TestLD_X(size_t){
 			: "1"								\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_Q(size_t){
 		auto loopCount=kLSULoopCount;
@@ -509,8 +499,8 @@ void TestLD_Q(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -531,8 +521,8 @@ void TestLD_Q(size_t){
 
 #if ALLOW_ASM
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_P(size_t){
 		auto loopCount=kLSULoopCount;
@@ -563,8 +553,8 @@ void TestLD_P(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -583,17 +573,15 @@ void TestLD_P(size_t){
 			: "1", "2"							\
 			); addr0+=8*N; addr1+=8*N;
 
-//This is a specialization of the P_256 case because the restricted
-// address range for LDP cannot cover the 256 range.
-//We deal with this by using two base registers offset by 1024.
-//This works but introduces overhead (which should be hidden if it were
-// just additions, but the compiler tries to use too many registers,
-// spills, and introduces 4 extra loads into the inner loop).
-//Bottom line is this version below shows the point for 256 but is not
-// what we want to use for the other P cases because of this additional
-// 4/(64+4)=1/17th extra load work done in the inner loop.
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//这是 P_256 情况的特化版本，因为 LDP 受限的地址偏移范围
+// 无法覆盖 256 的步长范围。
+//我们通过使用两个相差 1024 偏移量的基址寄存器来解决该问题。
+//这样做虽然可行，但会引入额外开销（如果仅仅是加法指令本应能被隐藏，
+// 但编译器试图使用过多寄存器，导致寄存器溢出，从而在内层循环中引入了 4 次额外的加载）。
+//归根结底，下面这个版本展示了 256 步长下的数据点，但不应将其用于
+// 其他的 P 测试用例，因为它在内层循环中额外增加了 4/(64+4)=1/17 的加载工作量。
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<>
 void TestLD_P<256>(size_t){
 		auto N=256;
@@ -626,14 +614,14 @@ void TestLD_P<256>(size_t){
 
 			addr0=addrA; addr1=addrA+4*N;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 #endif //ALLOW_ASM
 
-//I can find no documentation for how Apple Clang specifies vector
-// registers in the clobber list.
-//Fortunately it doesn't matter for this code but should be fixed.
+//我找不到任何关于 Apple Clang 如何在 clobber 列表中指定
+// 向量寄存器的文档。
+//幸运的是这对当前代码并无影响，但后续应该修复。
 #undef SKELETON8
 #define SKELETON8								\
 			asm volatile(						\
@@ -650,8 +638,8 @@ void TestLD_P<256>(size_t){
 			: "1", "2"							\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_PQ(size_t){
 		auto loopCount=kLSULoopCount;
@@ -682,8 +670,8 @@ void TestLD_PQ(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 
@@ -703,8 +691,8 @@ void TestLD_PQ(size_t){
 			: "1"								\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_X1(size_t){
 		auto loopCount=kLSULoopCount;
@@ -735,8 +723,8 @@ void TestLD_X1(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -755,8 +743,8 @@ void TestLD_X1(size_t){
 			: "1"								\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_Q1(size_t){
 		auto loopCount=kLSULoopCount;
@@ -787,14 +775,14 @@ void TestLD_Q1(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 
-//I can find no documentation for how Apple Clang specifies vector
-// registers in the clobber list.
-//Fortunately it doesn't matter for this code, but it should be fixed.
+//我找不到任何关于 Apple Clang 如何在 clobber 列表中指定
+// 向量寄存器的文档。
+//幸运的是这对当前代码并无影响，但后续应该修复。
 #undef SKELETON8
 #define SKELETON8								\
 			asm volatile(						\
@@ -811,8 +799,8 @@ void TestLD_Q1(size_t){
 			: "1", "2"							\
 			); addr0+=8*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_PQ1(size_t){
 		auto loopCount=kLSULoopCount;
@@ -843,8 +831,8 @@ void TestLD_PQ1(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -864,8 +852,8 @@ void TestLD_PQ1(size_t){
 			: "1"								\
 			); addr0+=4*N;
 
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 template<int N>
 void TestLD_QA(size_t){
 		auto loopCount=kLSULoopCount;
@@ -896,17 +884,17 @@ void TestLD_QA(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 	//.........................................................................
 
-//Remember we will slow down (security execption) if we read registers that
-// have not been initialized by this process.
-//We will be OK if we only use registers touched by the loads above, and if
-// we always execute the loads tests before the store tests.
-//N gives the distance between successive loads.
-//Runs through step of 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B.
+//请记住，如果我们读取尚未被当前进程初始化的寄存器，
+// 性能将会变慢（触发安全异常）。
+//只要我们只使用上面加载测试触及过的寄存器，并且始终在
+// 存储（store）测试之前执行加载（load）测试，就不会有问题。
+//N 表示相邻两次加载操作之间的距离。
+//依次遍历 0, 1, 2, 4, 8, 16, 32, 64, 128, 256 B 的步长。
 
 #undef SKELETON8
 #define SKELETON8								\
@@ -930,7 +918,7 @@ void TestST_B(size_t){
 		auto addrA=reinterpret_cast<byte*>(addr)+0,
 			 addr0=addrA;
 /*
-		//Make sure the registers are not uninitialized (security slow-down)!
+		//确保寄存器不是未初始化状态（避免安全机制导致降速）！
 		asm volatile(
 		"ldp q1, q2, [%0, #-4* %[N] ] \n\t"
 		::[addr0] "r" (addr0), [N] "n" (N)
@@ -959,8 +947,8 @@ void TestST_B(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -1007,8 +995,8 @@ void TestST_Q(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 template<int N>
@@ -1041,8 +1029,8 @@ void TestST_Q1(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -1089,8 +1077,8 @@ void TestST_PQ(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 template<int N>
@@ -1123,8 +1111,8 @@ void TestST_PQ1(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 	//.........................................................................
 
@@ -1173,8 +1161,8 @@ void TestSTLD_B(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -1222,8 +1210,8 @@ void TestSTLD_Q(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -1271,8 +1259,8 @@ void TestSTLD_QA(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 
 #undef SKELETON8
@@ -1320,8 +1308,8 @@ void TestSTLD_QB(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 	
 	#undef SKELETON8
@@ -1369,8 +1357,8 @@ void TestST1LD3_B(size_t){
 
 			addr0=addrA;
 		}
-		//Total load op count=8*16 *1024=128Ki.
-		//Total address space covered=8*16*N=128*N; Safe if N<=1024.
+		//总加载操作次数 = 8*16 *1024 = 128Ki。
+		//覆盖的总地址空间 = 8*16*N = 128*N；当 N<=1024 时是安全的。
 	};
 	//.........................................................................
 
@@ -1380,7 +1368,7 @@ void TestST1LD3_B(size_t){
 		for(auto j=0; j<arrayLength; j++){
 			sum0+=a[j];
 		}
-		//Force a use of the result so optimizer does not remove the code.
+		//强制使用计算结果，防止优化器将这段代码移除。
 		NO_OPTIMIZE(sum0==1);
 	};
 
@@ -1391,15 +1379,15 @@ void TestST1LD3_B(size_t){
 			sum0+=a[               j];
 			sum1+=a[arrayLength/2 +j];
 		}
-		//Force a use of the result so optimizer does not remove the code.
+		//强制使用计算结果，防止优化器将这段代码移除。
 		NO_OPTIMIZE(sum0+sum1==1);
 	};
 
 	void TestReduce8Wide(size_t arrayLength){
-		//Run 8 reductions in parallel to avoid serialization.
-		//(This compiles down to 4 load pairs)
-		// Also hopefully this won't be vectorized since that's not what we're testing.
-		//(If future cores are more than 4 wide in load/store, need to bump this!)
+		//并行执行 8 路归约以避免串行化。
+		//（这段代码会编译为 4 组 load pair 指令）
+		// 同时希望它不会被向量化，因为向量化并非我们当前要测试的内容。
+		//（如果未来的核心在 load/store 上超过 4 路宽度，需要提高此并行路数！）
 		STREAM_TYPE sum0=0, sum1=0, sum2=0, sum3=0,
 					sum4=0, sum5=0, sum6=0, sum7=0;
 
@@ -1415,7 +1403,7 @@ void TestST1LD3_B(size_t){
 			sum6+=a[j+6];
 			sum7+=a[j+7];
 		}
-		//Force a use of the result so optimizer does not remove the code.
+		//强制使用计算结果，防止优化器将这段代码移除。
 		NO_OPTIMIZE(sum0+sum1+sum2+sum3+sum4+sum5+sum6+sum7==1);
 	};
 
@@ -1529,7 +1517,7 @@ void TestST1LD3_B(size_t){
 			sumA+=a[j];
 			sumB+=b[j];
 		}
-		//Force a use of the result so optimizer does not remove the code.
+		//强制使用计算结果，防止优化器将这段代码移除。
 		NO_OPTIMIZE(sumA+sumB==1);
 	};
 	void TestReduce3(size_t arrayLength){
@@ -1542,7 +1530,7 @@ void TestST1LD3_B(size_t){
 			sumB+=b[j];
 			sumC+=c[j];
 		}
-		//Force a use of the result so optimizer does not remove the code.
+		//强制使用计算结果，防止优化器将这段代码移除。
 		NO_OPTIMIZE(sumA+sumB+sumC==1);
 	};
 	void TestReduce4(size_t arrayLength){
@@ -1556,7 +1544,7 @@ void TestST1LD3_B(size_t){
 			sumC+=c[j];
 			sumD+=d[j];
 		}
-		//Force a use of the result so optimizer does not remove the code.
+		//强制使用计算结果，防止优化器将这段代码移除。
 		NO_OPTIMIZE(sumA+sumB+sumC+sumD==1);
 	};
 	//.........................................................................
@@ -2024,8 +2012,8 @@ void TestST1LD3_B(size_t){
 
 		assume(arrayLength>=100);
 		auto numIterations=arrayLength/8;
-		//Yes this will leave a few (<8) iterations undone
-		// c'est la vie.
+		//是的，这会留下少数几次（<8）迭代未处理
+		// 顺其自然吧（c'est la vie）。
 
 		for(auto j=0; j<numIterations; j++){
 			t0=a[0];
@@ -2090,9 +2078,9 @@ void TestST1LD3_B(size_t){
 		}
 	};
 
-	//Not a real MAC! I wanted something with a MAC structure,
-	// but without the latency complications of FP FMAC, or the
-	// 128bit multiply complications of an integer FMAC.
+	//这并非真正的 MAC！我想要一种具有 MAC 结构的操作，
+	// 但不带浮点 FMAC 的延迟复杂性，也不带
+	// 整数 FMAC 的 128 位乘法复杂性。
 	void TestFMAC(size_t arrayLength){
 		assume(arrayLength>=100);
 		for(auto j=0; j<arrayLength/k4; j++){
@@ -2448,7 +2436,7 @@ PerformBandwidthStruct::TestData PerformBandwidthStruct::testsOps[]={
 };
 
 /*
-//From /usr/share/kpep/a14.plist
+//来自 /usr/share/kpep/a14.plist
 #define MAP_LDST_UOP 		125		//
 #define LD_UNIT_UOP			166		//
 #define INST_LDST			155		//5
@@ -2525,11 +2513,11 @@ PerformBandwidthStruct::TestDataBlock
 
 //=============================================================================
 
-//The tuple elements are
-// <0> length of the region in STREAM_TYPEs (ie in UINT64's)
-// <1> scale factor (num load+stores) per operation
-// <2> time in ns
-// <3> performance counter array valus (raw, unscaled by num load/stores)
+//该 tuple 元素含义如下：
+// <0> 区域长度，单位为 STREAM_TYPE（即 UINT64 的个数）
+// <1> 每次操作的缩放因子（load+store 次数）
+// <2> 耗时（单位：ns）
+// <3> 性能计数器数组值（原始值，未按 load/store 次数缩放）
 struct BWLengthCyclesVector{
 	vector< tuple<size_t, double, counters_t> > v;
 	double  											scale;
@@ -2625,17 +2613,17 @@ static void PerformBandwidthProbeLSU(void){
 	auto arrayLength=kLSULoopCount*16*8;
 	pbs->arrayLengths.push_back(arrayLength);
 
-//loop over test blocks
+//遍历各个测试块
 	for(auto& tdb:PerformBandwidthStruct::testLSUDataBlocks){
 		setup_performance_counters(kUsePCore, &tdb.counterSettings[0]);
 
-//loop over tests within a test block
+//遍历测试块内的各个测试
 		for(auto iTest=0; iTest<tdb.numTests; iTest++){
 			CyclesVectorB cycles;
 			auto&         testData=tdb.tests[iTest];
 
-//loop over outer cycle count (averaging) and
-//          inner cycle count (amortize perfmon overhead)
+//遍历外层循环计数（取平均值）以及
+//          内层循环计数（均摊 perfmon 开销）
 			CycleAverager cycleAverager;
 //			auto scale=testData.numLdStOps;
 //			if(scale<0){scale=1;}
@@ -2655,30 +2643,30 @@ static void PerformBandwidthProbeLSU(void){
 static void PerformBandwidthProbeToDRAM(bool fZeros){
 	PerformBandwidthStruct* pbs=new PerformBandwidthStruct(fZeros);
 
-//loop over test blocks
+//遍历各个测试块
 	for(auto& tdb:PerformBandwidthStruct::testDataBlocks){
 		setup_performance_counters(kUsePCore, &tdb.counterSettings[0]);
 
-//loop over tests within a test block
+//遍历测试块内的各个测试
 		for(auto iTest=0; iTest<tdb.numTests; iTest++){
 			CyclesVectorB cycles;
 			auto&         testData=tdb.tests[iTest];
 
-			//Run a "cleaner" function before running each test.
-			//This is used for the store tests, to "wake the machine up" by
-			// running a long sequence of loads before each store test.
-			//This makes store results *somewhat* more stable.
+			//在运行每项测试前先执行一个“清理（cleaner）”函数。
+			//这用于 store 测试，通过在每次 store 测试前运行一长串 load 操作
+			// 来“唤醒机器”。
+			//这能让 store 的测试结果“略微”更加稳定。
 			if(tdb.preflightFn)
 				std::invoke(tdb.preflightFn, pbs, NULL);
 
 
-//loop over array lengths
+//遍历各个数组长度
 			for(auto iLength=0; iLength<pbs->arrayLengths.size(); iLength++){
 				auto arrayLength=pbs->arrayLengths[iLength];
 				auto ic         =pbs->innerCount[iLength];
 
-//loop over outer cycle count (averaging) and
-//          inner cycle count (amortize perfmon overhead)
+//遍历外层循环计数（取平均值）以及
+//          内层循环计数（均摊 perfmon 开销）
 				CycleAverager cycleAverager(ic);
 				auto scale=testData.numLdStOps;
 				if(scale>0){scale=1;}else{scale=-scale;}
@@ -2710,11 +2698,11 @@ void PerformBandwidthProbe(){
 */
 	cout<<hLine<<endl
 	  <<"Using all zero arrays"<<endl<<endl;
-	PerformBandwidthProbeToDRAM(true);  //zero-filled arrays
+	PerformBandwidthProbeToDRAM(true);  //全零填充的数组
 /*
 	cout<<hLine<<endl
 	  <<"Using nonzero arrays"<<endl<<endl;
-	PerformBandwidthProbeToDRAM(false); //non-zero-filled arrays
+	PerformBandwidthProbeToDRAM(false); //非零填充的数组
 */
 };
 //=============================================================================

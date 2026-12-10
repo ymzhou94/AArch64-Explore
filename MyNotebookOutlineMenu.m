@@ -1,15 +1,13 @@
 BeginPackage["MyNotebookOutlineMenu`"]
 
 MyNotebookOutlineMenu::usage =
-        "MyNotebookOutlineMenu overrides NotebookOutlineMenu from the Wolfram 
-	Function Repository.
-	Specifically the background color of each menu item is corrected to 
-	transparent rather than the incorrect white used by the Repository version."
+        "MyNotebookOutlineMenu 覆盖了 Wolfram Function Repository 中的 NotebookOutlineMenu。
+	具体来说，将每个菜单项的背景色修正为透明（Transparent），而不是官方仓库版本中错误的白色。"
 
 MyNotebookUISetup::usage = 
-	"MyNotebookUISetup sets up my standard notebook UI which includes
-	- a checkbox to hide or show Input cells
-	- a popup outline menu, listing all sections of the notebook."
+	"MyNotebookUISetup 用于配置标准笔记本界面，包括：
+	- 一个用于隐藏或显示 Input（输入）单元的复选框
+	- 一个弹出式大纲菜单，列出笔记本中的所有章节。"
 
 (* ==================================================================================================== *)
 
@@ -126,31 +124,20 @@ MyNotebookOutlineMenu[ nbo_, label_, cellStyles_, opts: OptionsPattern[ ActionMe
 (* ---------------------------------------------------------------------------------------------------- *)
 
 (*
-The important elements below include
+下面的重要组成部分包括：
 
-- The first block of stuff, the DockedCells stuff, 
-creates a checkbox that sits at the top of the notebook,
-and that dynamically is linked to the "secret 
-variable" called"MyCellOpen".
-(We go through this rigamarole with TaggingRules and suchlike so we 
-don't create a variable visible to the rest of the system and notebook.)
+- 第一块 DockedCells 配置用于在笔记本顶部创建一个复选框，
+  并动态绑定到名为 "MyCellOpen" 的“隐藏变量”。
+  （使用 TaggingRules 等机制是为了避免在系统和笔记本其余部分暴露全局变量。）
 
-
-The second block of stuff describes how we want cells in our notebook 
-to be displayed.
-
-We want
-- starting point is everything looks like normal
-- then we initialize the "secret variable" "MyCellOpen" to TRUE
-- then we say that for a special class of cells,
-the Input cells,
-we want the value of the CellOpen property (ie whether the Notebook 
-displays the cell as open or closed) to be equal to the "MyCellOpen" 
-variable that's being toggled by the checkbox;
-and we tell the system that non-open cells should be fully hidden  wol
-(ie allow their height to be zero) rather than just "less visible"
--  finally we make the checkbox controlling all this look a little more 
-visible by giving it a blue background.
+- 第二块配置描述了笔记本中各个单元（Cell）的显示方式。
+  目标如下：
+  - 初始状态保持一切正常显示
+  - 将隐藏变量 "MyCellOpen" 初始化为 True
+  - 对特殊类型的单元（Input 输入单元），将其 CellOpen 属性
+    （即笔记本显示该单元为展开还是折叠）绑定到复选框控制的 "MyCellOpen" 变量；
+    同时告知系统未展开的单元应完全隐藏（允许高度为 0），而不仅仅是“弱化显示”
+  - 最后为控制这一切的停靠栏复选框设置浅蓝色背景，使其更醒目。
 *)
 MyNotebookUISetup[]:=
 Module[ {nb = EvaluationNotebook[]},

@@ -12,8 +12,8 @@
 //=============================================================================
 #pragma mark Introduction
 /*
-	Some magic code from Dougall to create a buffer with macOS permission that
-	allow us to build int it assembly functions and then execute them.
+	来自 Dougall 的一段巧妙代码：创建一个具备 macOS 权限的缓冲区，
+	允许我们在其中动态生成汇编函数并直接执行。
  */
 
 inline void* CreateAssemblyBuffer(){

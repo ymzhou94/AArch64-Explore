@@ -1,23 +1,20 @@
-*** Run the project as root
-Need to run the binary as root (sudo) to use the performance counter dylib.
-go to Product -> Scheme -> Edit Scheme then in
-Run/Info/Debug Process as: set to run as root.
+*** 以 root 权限运行项目
+需要以 root（sudo）权限运行可执行文件，才能使用性能计数器动态库（dylib）。
+前往 Product -> Scheme -> Edit Scheme，然后在
+Run/Info/Debug Process as 中设置为以 root 运行。
 
-*** Give the project JIT privileges (so can construct assembly)
-Choose the project in the sidebar, choose the project from the bar at top of the
-editor window so Signing and Capabilities is visible, and REMOVE the Hardened
-Runtime by clicking the (X).
+*** 授予项目 JIT 权限（以便动态构造汇编代码）
+在侧边栏中选择项目，在编辑器窗口顶部栏中选择项目以显示 Signing and Capabilities，
+然后点击 (X) 移除 Hardened Runtime（强化运行时）。
 https://developer.apple.com/documentation/xcode/adding-capabilities-to-your-app
 
-*** Set the language to C++20. Default is g++17.
-Go to the Build Settings stuff as above, choose Info (next to Build Settings),
-and choose the Project from the sidebar. This should give you a bunch of
-compiler settings; of which one is Apple Clang - Language C++. Choose C++20.
+*** 将语言标准设置为 C++20（默认为 g++17）
+同上进入 Build Settings，选择 Info（在 Build Settings 旁边），
+并在侧边栏中选择 Project。此时会显示一系列编译器设置，
+其中一项是 Apple Clang - Language C++，将其选为 C++20。
 
-*** Optimization (scheme)
-The probes written in C you obviously want to run fully optimized (the Release scheme).
-For the assembly probes it doesn't make much difference but the current version of
- XCode I am using will not handle them correctly using the Release scheme, so you
- have to use the AArch64-Explore (ie debug) scheme. I've no idea what that's about
- and lost interest in trying to figure out the particular XCode weirdness that was
- responsible.
+*** 优化选项（Scheme）
+对于用 C/C++ 编写的探测代码，显然应开启完全优化（使用 Release scheme）。
+对于汇编探测代码，优化与否差别不大，但我当前使用的 XCode 版本在 Release scheme 下无法正确处理汇编探测，
+因此必须使用 AArch64-Explore（即 Debug）scheme。我也不清楚具体原因，
+也懒得深究是 XCode 的哪个怪癖导致的。

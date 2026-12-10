@@ -2,7 +2,7 @@
 //  ProbeLatency.cpp
 //  AArch64-Explore
 //
-//  Created by Maynard Handley on 10/28/21.
+//  由 Maynard Handley 创建于 10/28/21。
 //
 
 #include <assert.h>
@@ -37,8 +37,7 @@ const uint sizeofPage128K64 =128_kiB+64;
 const uint sizeofPage256K64 =256_kiB+64;
 const uint sizeofPage512K64 =512_kiB+64;
 
-/* Incorrect definitions! Used for various quick tests to see if behavior changed,
-when there was something I didn't understand.
+/* 错误的定义！之前在遇到不理解的现象时，用于各种快速测试以观察行为是否会发生变化。
 
 const uint sizeofPage16K64  =16_kiB+64*2;
 const uint sizeofPage32K64  =16_kiB-64*3;
@@ -49,18 +48,18 @@ const uint sizeofPage512K64 =16_kiB+64*5;
 const uint sizeofPage8K64   =16_kiB+64*3;
 */
 
-//The various node types we will construct.
-// Of course the base node is just a pointer to the next node. However to this
-//- first, we want to add adding, to ensure that the nodeSize is the size of a pointer,
-//  a cache, a page, or whatever.
-//- second, for a few speciality tests we want the node to have a payload, either
-//  ahead of or behind the "next" pointer.
-//  We do this via some trickery.
-//  Look at how the arrays for payload0 and payload1 work out.
-//  In the case of a node the size of a pointer, the array sizes are zero (legal in C++),
-//  and the payloads do not exist and take no space.
-// In every other case, the payloads take some space (each 8 bytes) but the result is
-// smaller than the padding size, so they overlap with padding.
+//我们将构造的各种节点类型。
+// 当然，基础节点只是一个指向下一个节点的指针。不过在此基础上
+//- 首先，我们需要添加填充（padding），以确保 nodeSize 等于一个指针、
+//  一个缓存行（cache line）、一个页或任意目标大小。
+//- 其次，对于少数特殊测试，我们希望节点在 "next" 指针之前或之后
+//  带有负载（payload）。
+//  我们通过一些技巧来实现这一点。
+//  观察 payload0 和 payload1 数组是如何工作的。
+//  当节点大小等于一个指针时，这两个数组的大小都为零（这在 C++ 中是合法的），
+//  此时负载不存在且不占用空间。
+// 在其他所有情况下，负载会占用一定空间（各占 8 字节），但结果仍
+// 小于填充大小，因此它们会与 padding 重叠。
 
 template <uint nodeSizeInB>
   struct Node{
@@ -91,52 +90,48 @@ uint64_t kOne=1;
 static auto const kMaxDepthBytes   =kFastMode? 60_MiB: 1500_MiB;
 static auto const kMaxNumNodes     =kMaxDepthBytes/sizeofPtr;
 static int const kL1DepthTestBytes =8*128_kiB;
-//fix !!! back to 1M
+//待修复！！！改回 1M
 static int  const kMinInnerCount   =kFastMode? 500_k: 10_M;
 
-//This is only used for some specialized tests of how many simultaneous
-// prefetchers we can have active.
+//仅用于某些专门测试，以确定同时可以有多少个
+// 预取器（prefetcher）处于活动状态。
 static int const kMaxNumHeads=32;
 //static int const kNumHeads=16;
 
 /*
-For the different probes we want to loop over a region of memory, varying
-in size depending on the probe.
-The primary metric for the loops is the number of nodes, but the
-primary metric for reporting data is the length of the region
-( number of nodes * sizeof(node) ).
-We also need to calculate how often to loop through the number of nodes
-to take enough time compared to the setup time for the perf counters;
-and we need to ensure that ultimately all our reported data points,
-(ie number of nodes * sizeof(node), are equal so they line up in graphs.
+对于不同的探测测试（probe），我们需要遍历一块内存区域，其大小因测试而异。
+循环的主要度量指标是节点数量（numNodes），但报告数据的主要度量指标
+则是该内存区域的长度（节点数量 * sizeof(node)）。
+我们还需要计算遍历这些节点所需的循环次数，使其耗时相较于性能计数器
+（perf counters）的初始化开销足够长；同时还必须确保最终所有报告的
+数据点（即 节点数量 * sizeof(node)）都保持一致，以便在图表中对齐。
 
-To resolve all these, we define a baseline array, holding every depth
-(memory region size) of interest, from the smallest depth to the largest,
-along with an appropriate loop repeat count (innerCount) for that numNodes.
-Then, for each particular test, we extract a subarray of this array that
-covers the depth of interest for the test.
+为解决这些问题，我们定义了一个基准数组，按从小到大的顺序保存所有
+感兴趣的深度（内存区域大小），以及对应于该 numNodes 的合适循环
+重复次数（innerCount）。之后，针对每个具体测试，我们从该数组中
+提取覆盖其目标深度的子数组。
 */
 
-//Interesting cross-over points:
+//关键的拐点（cross-over points）大小：
 static auto InterestingSizesA=std::to_array({
  //0_kiB,
  64_kiB,
-	128_kiB,	//L1 size
+	128_kiB,	//L1 容量
 160_kiB,
 //256_kiB,
 //320_kiB,
 //512_kiB,
 //1024_kiB,
-	2_MiB,		//covered by L1 TLB
-	3_MiB,		//inner L2
-	7512_kiB,	//outer L2
-	16_MiB,		//covered by L2 TLB
-	23512_kiB,	//SLC+L2, (assume 16MiB SLC)
-	48_MiB,		//covered by L2C TLB
-51200_kiB,		//covered by L2C TLB
-51600_kiB,		//covered by L2C TLB
-	256_MiB,	//covered by ?pagewalker cache?
-	1024_MiB,	//highest we want to go
+	2_MiB,		//由 L1 TLB 覆盖
+	3_MiB,		//L2 内部区域
+	7512_kiB,	//L2 外部区域
+	16_MiB,		//由 L2 TLB 覆盖
+	23512_kiB,	//SLC+L2（假设 SLC 为 16MiB）
+	48_MiB,		//由 L2C TLB 覆盖
+51200_kiB,		//由 L2C TLB 覆盖
+51600_kiB,		//由 L2C TLB 覆盖
+	256_MiB,	//由 ?页表遍历缓存（pagewalker cache）? 覆盖
+	1024_MiB,	//我们要测试的最大深度
 });
 #define PUSH(val)														\
 	{auto ic=max<int>(1, kMinInnerCount/val);							\
@@ -168,39 +163,35 @@ static BaseDepthsVector baseDepthsV;
 //.............................................................................
 
 /*
-The depth of any particular test can be variable.
-For some tests we want a single depth, or a small range of depths;
-for other tests we want a wide range of depths, and since these will be plotted
-on graphs with other tests, we want the sizes to be commensurate.
-We use the mechanism below to translate an approximate depth range into
-something standardized.
-The basic rules are
-- if the range begins with a negative number, that's a "small" range and we
-  simply provide eight arithmetic steps along the range. This can be used (
-  if the range is a point [low==high] to repeat a test 8 times
-- if the range is a point [low==high] it's accepted as is
-- otherwise the range is fitted to the BaseDepths vector constructed above so
-  that it covers a wide range, and is optimally dense near interesting points.
+任何具体测试的深度都可以是可变的。
+对于某些测试，我们只需要单一深度或小范围深度；
+而对于另一些测试，我们需要大范围的深度，并且由于这些结果要与其他测试
+画在同一张图表上，我们希望各组大小彼此可比。
+我们使用下面的机制将近似的深度范围转换为标准化的数据点。
+基本规则如下：
+- 如果范围以负数开头，表示这是一个“小范围”，我们只需在该范围内
+  等步长地生成 8 个算术阶梯点。如果范围是单点（low==high），这也可用于
+  将同一测试重复 8 次。
+- 如果范围是单点（low==high），则按原样接受。
+- 否则，将该范围匹配到上面构造的 BaseDepths 向量中，使其既能覆盖
+  大范围，又能在关键拐点附近保持最理想的采样密度。
 */
 /*
-Looping over all thes various permutations can take a long time, so we want to
-minimize how many iterations we require.
-The ic (inner count) is the number of times we repeat a loop between calling the
-performance monitor. We want the number of cycles between starting and stopping a
-performance counter to be at least of order one million; too much lower than that
-and we start to see the cost of the calls to the performance monitor.
+遍历所有这些不同排列组合可能会花费很长时间，因此我们希望尽量减少
+所需的迭代次数。
+ic（inner count，内层计数）是指在两次调用性能监控器之间重复执行循环的次数。
+我们希望启动和停止性能计数器之间的周期数至少达到百万级；如果远低于该值，
+就会开始明显受性能监控器调用开销的影响。
 
-That explains the first division relative to kMinInnerCount.
-Next we can reduce the number of iterations as each iteration takes longer;
-we do that with the log2() factor, which is hardly a perfect scaling of how
-each individual load grows as the depth grows, but it's good enough to help
-a little.
+这解释了相对于 kMinInnerCount 进行的第一次除法。
+接下来，随着每次迭代耗时变长，我们可以减少迭代次数；
+我们通过 log2() 因子来实现这一点——虽然这算不上对单次加载耗时随深度
+增长的完美缩放，但作为一点优化已经足够好。
 
-The final tweak is that almost all the time is spent in the extreme random
-cases, for very large depths. But in fully random cases we do not need to
-follow every pointer in the chain, not even once! As long as the pointers are
-uniformly distributed across the depth, we can cut off the number of loads
-at some reasonable value (like 1_M) and still get accurate values.
+最后一个调整是：几乎所有的运行时间都消耗在超大深度的极度随机情况中。
+但在完全随机的情况下，我们甚至不需要哪怕一次遍历完链表中的每一个指针！
+只要指针在整个深度范围内是均匀分布的，我们就可以将加载次数截断在某个
+合理的值（例如 1_M），仍然能得到准确的结果。
 */
 struct NumNodesVector:vector< pair<size_t, int> >{
 	size_t nodeSizeInB;
@@ -222,14 +213,14 @@ struct NumNodesVector:vector< pair<size_t, int> >{
 			auto lowerSize=lowerNumNodes*nodeSizeInB,
 				 upperSize=upperNumNodes*nodeSizeInB;
 			
-			//First copy over the appropriate *depth sizes*
+			//首先复制出符合条件的 *深度大小（depth sizes）*
 			std::copy_if( baseDepthsV.begin(), baseDepthsV.end(),
 			  std::back_inserter(*this),
 				[=](auto depth_ic){return
 				  depth_ic.first>=lowerSize && depth_ic.first<=upperSize;
 			});
 
-			//Next rescale the depth size (and innerCount) to a numNodes
+			//接着将深度大小（以及 innerCount）重新缩放为 numNodes
 			auto lb=log2(nodeSizeInB);
 			for(auto& nodes_ic:*this){
 				nodes_ic.first /=nodeSizeInB;
@@ -246,8 +237,8 @@ typedef vector<size_t> DepthVector;
 
 //-----------------------------------------------------------------------------
 
-//Now the various types of probes we will use.
-//These define how a linked list chain is laid out in memory.
+//下面是我们将使用的各种探测类型。
+//它们定义了链表在内存中的布局方式。
 enum TraversalPattern {
 	kLinearIncreasing,
 	kLinearDecreasing,
@@ -294,7 +285,7 @@ template <class node_t>
 	    
 	    this->depth=numNodes*sizeof(node_t);
 		
-		//The footprint is all in the construction of the node linkages.
+		//内存占用与访问特征完全取决于节点链接关系的构建方式。
 		switch(traversalPattern){
 		case kLinearIncreasing:
 			for(auto i=0; i<numNodes-1; i++){
@@ -319,8 +310,8 @@ template <class node_t>
 				nodes[numNodes-1].next=&nodes[0];
 
 			listHeads[j].next=&nodes[0];
-			//We add (j+1) squared to shift each chain relative to the others
-			// so that the chain-to-chain distance is not a constant stride.
+			//我们加上 (j+1) 的平方使每条链表相对其他链表产生偏移，
+			// 从而避免链表之间的距离成为固定步长（constant stride）。
 			nodes+=numNodes+(j+1)*(j+1);
 			}
 			}break;
@@ -330,9 +321,8 @@ template <class node_t>
 		case kLinearIncreasing8M:
 		case kLinearIncreasing16M:
 		{
-//This is crazy fragile to language lawyering about exactly how the % operator
-// is supposed to handle negative numbers!
-// But it works for the version of Clang I care about right now.
+//这种写法在语言规范层面对 % 运算符如何处理负数的细节极其脆弱！
+// 不过在我目前使用的这个 Clang 版本上可以正常工作。
 #define REMAP(ix, step)(												\
 	step>0? ((ix)*step) %numNodes: numNodes- ((ix)*-step) %numNodes)
 			auto kNumHeads=2<<(traversalPattern-kLinearIncreasing2M);
@@ -349,8 +339,8 @@ auto ix1=REMAP(i+1, step);
 				nodes[REMAP(numNodes-1, step)].next=&nodes[REMAP(0, step)];
 
 			listHeads[j].next=&nodes[REMAP(0, step)];
-			//We add (j+1) squared to shift each chain relative to the others
-			// so that the chain-to-chain distance is not a constant stride.
+			//我们加上 (j+1) 的平方使每条链表相对其他链表产生偏移，
+			// 从而避免链表之间的距离成为固定步长（constant stride）。
 			nodes+=numNodes+(j+1)*(j+1);
 			step=-(step+4);
 			}
@@ -365,58 +355,51 @@ auto ix1=REMAP(i+1, step);
 		
 		//.....................................................................
 /*
-			These variants below test for various types of prefetchers by
-			collecting nodes in a "box" and running through the nodes in a box
-			before moving to the next box. If, for example, the size of a box
-			is a page, this will amortize a one-time TLB lookup cost over all
-			the nodes in the page. Using the same versus a different random
-			pattern in each box is something that will be detected and used by
-			some prefetchers.
+			下面的这些变体用于测试不同类型的预取器：它们将节点收集到
+			一个个“盒子（box）”中，在移动到下一个盒子之前先遍历完当前盒子内的
+			所有节点。例如，如果盒子的大小是一页，这就会将一次性的 TLB 查找开销
+			均摊到该页内的所有节点上。在每个盒子中使用相同的随机模式还是不同的
+			随机模式，也会被某些预取器识别并利用。
 			
-			For simplicity (makes the code and analysis simpler, and doesn't
-			change anything important) we impose the following on the code:
-			- various pathological cases (like not enopuh nodes to fill the box)
-			are rejected
-			- the number of nodes is rounded down to the number of boxes.
-			These shouldn't affect any results, but they make the code simpler
-			and thus easier to modify.
+			为了简单起见（使代码和分析更简洁，同时不改变任何重要结论），
+			我们对代码施加了以下约束：
+			- 拒绝各种病态情况（例如节点数量不足以填满一个盒子）；
+			- 将节点总数向下取整为盒子数量的整数倍。
+			这些约束不应影响任何结果，但能让代码更简洁，从而更易于修改。
 
-			Rather than using the shuffled vector directly, we engage in one
-			degree of indirection, first copying the shuffle vector to an
-			array of indices (called indicesT), giving us a vector that,
-			eventually, after all the copying and construction, looks something
-			like, meaning 0 points to 134 points to 67 ... point to 0.
+			我们没有直接使用打乱后的向量，而是增加了一层间接寻址：
+			先将打乱后的向量复制到一个索引数组（名为 indicesT）中，
+			经过所有复制与构造后，最终得到一个类似这样的向量，表示 0 指向 134、
+			134 指向 67……最后指回 0：
 			[0 134 67 23 ... 0]
-			We then, in an obvious fashion, translate this to the sequence of
-			nodes.
-			This simplifies the code in various small ways, allowing the
-			structure to stand out without being buried in silly details like
-			how we handle the node propagation from one box to the next.
+			然后，我们以一种直观的方式将其转换为节点序列。
+			这在许多小细节上简化了代码，使结构更加清晰，而不至于淹没在
+			诸如如何处理从一个盒子到下一个盒子的节点衔接等琐碎细节中。
 			
-			We have three indices.
-			indices [] is the array of shuffled values within a box
-			indicesB[] is the array of boxOffsets
-			indicesT[] is the "total" array, combining shuffles box page with
-					   box offset
+			我们有三个索引数组：
+			indices [] 是在一个盒子内部经过打乱的偏移值数组
+			indicesB[] 是盒子偏移量（boxOffsets）数组
+			indicesT[] 是“总（total）”索引数组，将盒子内的打乱顺序与
+					   盒子偏移量组合在一起
 
-			The four versions are written (including some occasionally irrelevant
-			commented out lines, to show the commonality across all versions.
+			下面写出了四个版本（其中还保留了一些有时并不相关的已注释行，
+			以展示各个版本之间的共性）。
 */
 		case kSameRandomInBox_IncreasingBox:{
 			auto boxNodes=boxBytes/sizeof(node_t);
 			auto numBoxes=numNodes/boxNodes;
 			assert(boxNodes>0);
 			assert(numBoxes>0);
-			numNodes=numBoxes*boxNodes; //drop numNodes%boxNodes excess nodes
+			numNodes=numBoxes*boxNodes; //丢弃 numNodes%boxNodes 个多余节点
 			vector<uint> indicesT(numNodes, 0);
 
-			//Fill the array of boxOffsets linearly
+			//线性填充 boxOffsets 数组
 			vector<uint> indicesB(numBoxes);
 			std::generate( indicesB.begin(), indicesB.end(),
 			  [=,n=-boxNodes]()mutable{
 				return n+=boxNodes;});
 
-			//Create a vector of indices 0..boxNodes-1, then shuffle 1..boxNodes-1
+			//创建 0..boxNodes-1 的索引向量，然后打乱 1..boxNodes-1
 			std::mt19937 ran32;
 			std::vector<uint> indices(boxNodes);
 			auto indicesBegin=indices.begin(),
@@ -428,7 +411,7 @@ auto ix1=REMAP(i+1, step);
 
 			std::shuffle(indicesBegin1, indicesEnd, ran32);
 
-			//Fill the indicesT vector.
+			//填充 indicesT 向量。
 			auto indicesT0=&indicesT[0];
 			for(auto i=0; i<numBoxes; i++){
 				//std::shuffle(indicesBegin1, indicesEnd, ran32);
@@ -438,7 +421,7 @@ auto ix1=REMAP(i+1, step);
 					*indicesT0++=indices[j]+boxOffset;
 				}
 			}
-			//Wrap the last node back around to the head of the list.
+			//将最后一个节点回绕连接到链表头部。
 			indicesT.push_back(0);
 			ConvertIndexVectorToList(indicesT);
 			}break;
@@ -448,16 +431,16 @@ auto ix1=REMAP(i+1, step);
 			auto numBoxes=numNodes/boxNodes;
 			assert(boxNodes>0);
 			assert(numBoxes>0);
-			numNodes=numBoxes*boxNodes; //drop numNodes%boxNodes excess nodes
+			numNodes=numBoxes*boxNodes; //丢弃 numNodes%boxNodes 个多余节点
 			vector<uint> indicesT(numNodes, 0);
 
-			//Fill the array of boxOffsets linearly
+			//线性填充 boxOffsets 数组
 			vector<uint> indicesB(numBoxes);
 			std::generate( indicesB.begin(), indicesB.end(),
 			  [=,n=-boxNodes]()mutable{
 				return n+=boxNodes;});
 
-			//Create a vector of indices 0..boxNodes-1, then shuffle 1..boxNodes-1
+			//创建 0..boxNodes-1 的索引向量，然后打乱 1..boxNodes-1
 			std::mt19937 ran32;
 			std::vector<uint> indices(boxNodes);
 			auto indicesBegin=indices.begin(),
@@ -469,7 +452,7 @@ auto ix1=REMAP(i+1, step);
 
 			//std::shuffle(indicesBegin1, indicesEnd, ran32);
 
-			//Fill the indicesT vector.
+			//填充 indicesT 向量。
 			auto indicesT0=&indicesT[0];
 			for(auto i=0; i<numBoxes; i++){
 				std::shuffle(indicesBegin1, indicesEnd, ran32);
@@ -479,7 +462,7 @@ auto ix1=REMAP(i+1, step);
 					*indicesT0++=indices[j]+boxOffset;
 				}
 			}
-			//Wrap the last node back around to the head of the list.
+			//将最后一个节点回绕连接到链表头部。
 			indicesT.push_back(0);
 			ConvertIndexVectorToList(indicesT);
 			}break;
@@ -489,16 +472,16 @@ auto ix1=REMAP(i+1, step);
 			auto numBoxes=numNodes/boxNodes;
 			assert(boxNodes>0);
 			assert(numBoxes>0);
-			numNodes=numBoxes*boxNodes; //drop numNodes%boxNodes excess nodes
+			numNodes=numBoxes*boxNodes; //丢弃 numNodes%boxNodes 个多余节点
 			vector<uint> indicesT(numNodes, 0);
 			
-			//Fill the array of boxOffsets linearly
+			//线性填充 boxOffsets 数组
 			vector<uint> indicesB(numBoxes);
 			std::generate( indicesB.begin(), indicesB.end(),
 			  [=,n=-boxNodes]()mutable{
 				return n+=boxNodes;});
 
-			//Create a vector of indices 0..boxNodes-1, then shuffle 1..boxNodes-1
+			//创建 0..boxNodes-1 的索引向量，然后打乱 1..boxNodes-1
 			std::mt19937 ran32;
 			std::vector<uint> indices(boxNodes);
 			auto indicesBegin=indices.begin(),
@@ -510,13 +493,13 @@ auto ix1=REMAP(i+1, step);
 
 			//std::shuffle(indices.begin(), indices.end(), ran32);
 		
-			//Randomize the box offsets 1..numBoxes-1
+			//随机打乱 1..numBoxes-1 的盒子偏移量
 			auto indicesBBegin=indicesB.begin(),
 				 indicesBBegin1=indicesBBegin+1,
 				 indicesBEnd=indicesB.end();
 			std::shuffle(indicesBBegin1, indicesBEnd, ran32);
 
-			//Fill the indicesT vector.
+			//填充 indicesT 向量。
 			auto indicesT0=&indicesT[0];
 			for(auto i=0; i<numBoxes; i++){
 				std::shuffle(indicesBegin1, indicesEnd, ran32);
@@ -526,7 +509,7 @@ auto ix1=REMAP(i+1, step);
 					*indicesT0++=indices[j]+boxOffset;
 				}
 			}
-			//Wrap the last node back around to the head of the list.
+			//将最后一个节点回绕连接到链表头部。
 			indicesT.push_back(0);
 			ConvertIndexVectorToList(indicesT);
 			CLAMP_NUMNODES();
@@ -537,16 +520,16 @@ auto ix1=REMAP(i+1, step);
 			auto numBoxes=numNodes/boxNodes;
 			assert(boxNodes>0);
 			assert(numBoxes>0);
-			numNodes=numBoxes*boxNodes; //drop numNodes%boxNodes excess nodes
+			numNodes=numBoxes*boxNodes; //丢弃 numNodes%boxNodes 个多余节点
 			vector<uint> indicesT(numNodes, 0);
 			
-			//Fill the array of boxOffsets linearly
+			//线性填充 boxOffsets 数组
 			vector<uint> indicesB(numBoxes);
 			std::generate( indicesB.begin(), indicesB.end(),
 			  [=,n=-boxNodes]()mutable{
 				return n+=boxNodes;});
 
-			//Create a vector of indices 0..boxNodes-1
+			//创建 0..boxNodes-1 的索引向量
 			std::mt19937 ran32;
 			std::vector<uint> indices(boxNodes);
 			auto indicesBegin=indices.begin(),
@@ -558,13 +541,13 @@ auto ix1=REMAP(i+1, step);
 
 			//std::shuffle(indices.begin(), indices.end(), ran32);
 		
-			//Randomize the box offsets 1..numBoxes-1
+			//随机打乱 1..numBoxes-1 的盒子偏移量
 			auto indicesBBegin=indicesB.begin(),
 				 indicesBBegin1=indicesBBegin+1,
 				 indicesBEnd=indicesB.end();
 			std::shuffle(indicesBBegin1, indicesBEnd, ran32);
 
-			//Fill the indicesT vector.
+			//填充 indicesT 向量。
 			auto indicesT0=&indicesT[0];
 			for(auto i=0; i<numBoxes; i++){
 				//std::shuffle(indicesBegin1, indicesEnd, ran32);
@@ -574,7 +557,7 @@ auto ix1=REMAP(i+1, step);
 					*indicesT0++=indices[j]+boxOffset;
 				}
 			}
-			//Wrap the last node back around to the head of the list.
+			//将最后一个节点回绕连接到链表头部。
 			indicesT.push_back(0);
 			ConvertIndexVectorToList(indicesT);
 			CLAMP_NUMNODES();
@@ -585,16 +568,16 @@ auto ix1=REMAP(i+1, step);
 			auto numBoxes=numNodes/boxNodes;
 			assert(boxNodes>0);
 			assert(numBoxes>0);
-			numNodes=numBoxes*boxNodes; //drop numNodes%boxNodes excess nodes
+			numNodes=numBoxes*boxNodes; //丢弃 numNodes%boxNodes 个多余节点
 			vector<uint> indicesT(numNodes, 0);
 			
-			//Fill the array of boxOffsets linearly
+			//线性填充 boxOffsets 数组
 			vector<uint> indicesB(numBoxes);
 			std::generate( indicesB.begin(), indicesB.end(),
 			  [=,n=-boxNodes]()mutable{
 				return n+=boxNodes;});
 
-			//Create a vector of indices 0..boxNodes-1, then shuffle 1..boxNodes-1
+			//创建 0..boxNodes-1 的索引向量，然后打乱 1..boxNodes-1
 			std::mt19937 ran32;
 			std::vector<uint> indices(boxNodes);
 			auto indicesBegin=indices.begin(),
@@ -606,13 +589,13 @@ auto ix1=REMAP(i+1, step);
 
 			//std::shuffle(indices.begin(), indices.end(), ran32);
 		
-			//Randomize the box offsets 1..numBoxes-1
+			//随机打乱 1..numBoxes-1 的盒子偏移量
 			auto indicesBBegin=indicesB.begin(),
 				 indicesBBegin1=indicesBBegin+1,
 				 indicesBEnd=indicesB.end();
 			std::shuffle(indicesBBegin1, indicesBEnd, ran32);
 
-			//Fill the indicesT vector.
+			//填充 indicesT 向量。
 			auto indicesT0=&indicesT[0];
 			for(auto i=0; i<numBoxes; i++){
 				std::shuffle(indicesBegin1, indicesEnd, ran32);
@@ -629,14 +612,14 @@ auto ix1=REMAP(i+1, step);
 					indicesTB[j]=indices[j]+boxOffset;
 				}
 			}
-			//Wrap the last node back around to the head of the list.
+			//将最后一个节点回绕连接到链表头部。
 			indicesT.push_back(0);
 			ConvertIndexVectorToList(indicesT);
 			CLAMP_NUMNODES();
 			}break;
 
-//create a linear in box, random box
-//perhaps that will clarify if we have a line pair or line quad mode?
+//创建一个盒内线性、盒间随机的模式
+//也许这能帮助确认是否存在行对（line pair）或四行（line quad）预取模式？
 
 
 		case kRandomInBox_RandomBox_Even:{
@@ -645,16 +628,16 @@ auto ix1=REMAP(i+1, step);
 			auto numBoxes=numNodes/boxNodes;
 			assert(boxNodes>0);
 			assert(numBoxes>0);
-			numNodes=numBoxes*boxNodes; //drop numNodes%boxNodes excess nodes
+			numNodes=numBoxes*boxNodes; //丢弃 numNodes%boxNodes 个多余节点
 			vector<uint> indicesT(numNodes, 0);
 			
-			//Fill the array of boxOffsets linearly
+			//线性填充 boxOffsets 数组
 			vector<uint> indicesB(numBoxes);
 			std::generate( indicesB.begin(), indicesB.end(),
 			  [=,n=-boxNodes]()mutable{
 				return n+=boxNodes;});
 
-			//Create a vector of indices 0..boxNodes-1, then shuffle 1..boxNodes-1
+			//创建 0..boxNodes-1 的索引向量，然后打乱 1..boxNodes-1
 			std::mt19937 ran32;
 			std::vector<uint> indices(boxNodes);
 			auto indicesBegin=indices.begin(),
@@ -666,16 +649,16 @@ auto ix1=REMAP(i+1, step);
 
 			//std::shuffle(indices.begin(), indices.end(), ran32);
 		
-			//Randomize the box offsets 1..numBoxes-1
+			//随机打乱 1..numBoxes-1 的盒子偏移量
 			auto indicesBBegin=indicesB.begin(),
 				 indicesBBegin1=indicesBBegin+1,
 				 indicesBEnd=indicesB.end();
 			std::shuffle(indicesBBegin1, indicesBEnd, ran32);
 
-			//Fill the indicesT vector.
+			//填充 indicesT 向量。
 boxNodes/=kScale;
-numNodes/=kScale; //Since we are only touching even nodes.
-//^^^ is this correct???
+numNodes/=kScale; //因为我们只访问偶数节点。
+//^^^ 这样写对吗？？？
 
 			auto indicesT0=&indicesT[0];
 			for(auto i=0; i<numBoxes; i++){
@@ -694,7 +677,7 @@ numNodes/=kScale; //Since we are only touching even nodes.
 					indicesTB[j]=evenIndices[j]+boxOffset;
 				}
 			}
-			//Wrap the last node back around to the head of the list.
+			//将最后一个节点回绕连接到链表头部。
 			indicesT.push_back(0);
 			ConvertIndexVectorToList(indicesT);
 			CLAMP_NUMNODES();
@@ -702,23 +685,20 @@ numNodes/=kScale; //Since we are only touching even nodes.
 */
 		//.....................................................................
 /*
-		These variants all add an offset to a page-aligned address, so that we
-		can walk through a large area (test TLB properties) without the loads
-		all being placed in the same set of L1D and thus being constrained by
-		the L1D associativity.
+		下面这些变体都会在页对齐地址的基础上添加一个偏移量，这样我们就能
+		遍历一大片区域（以测试 TLB 特性），同时避免所有加载操作都落入 L1D 的
+		同一个组（set）中而受限于 L1D 组相联度（associativity）。
 		
-		The first variant just adds the address anywhere in the page.
-		This could (in principle) result in sets overflowing and suchlike, but
-		  in a way that matches a lot of real code.
-		The second variant masks the low bits of the random offset, so we get random
-		  placement across sets, but always aligned to the start of a line.
-		The third variant uses not random offset in the page, but permuted offsets,
-		so that there will be no issues with sets overflowing (at least not till L1D
-		  is full).
+		第一个变体只是把地址放到页内的任意位置。
+		理论上这可能导致某些组溢出等情况，但这也更贴近许多真实代码的行为。
+		第二个变体屏蔽掉随机偏移量的低位，从而在各组之间随机分布，
+		但始终对齐到缓存行（cache line）起始位置。
+		第三个变体在页内不使用随机偏移，而是使用全排列（permuted）偏移，
+		这样就不会出现组溢出的问题（至少在 L1D 被完全填满之前不会）。
 */
 		case kRandomTLBOffset:{
-			//Forces a random offset within a page.
-			//To test linear access of TLBs without stressing cache associativity.
+			//强制在页内使用随机偏移。
+			//用于在不给缓存组相联度造成压力的情况下测试 TLB 的线性访问。
 			std::mt19937 ran32;
 			std::uniform_int_distribution<int> distribution(0,sizeof(node_t)/sizeofPtr);
 
@@ -726,7 +706,7 @@ numNodes/=kScale; //Since we are only touching even nodes.
 			void** node=reinterpret_cast<void**>(&nodes[0]);
 			void** next;
 			for(; i<numNodes-1; i++){
-				//Add a random offset to the base location of the next page.
+				//在下一页的基地址上添加一个随机偏移。
 				auto offset=distribution(ran32);
 				next=reinterpret_cast<void**>( &nodes[i+1]) +offset;
 				*node=next;
@@ -736,8 +716,8 @@ numNodes/=kScale; //Since we are only touching even nodes.
 			}break;
 
 		case kRandomTLBOffsetLineAligned:{
-			//Forces a random offset within a page.
-			//To test linear access of TLBs without stressing cache associativity.
+			//强制在页内使用随机偏移。
+			//用于在不给缓存组相联度造成压力的情况下测试 TLB 的线性访问。
 			std::mt19937 ran32;
 			std::uniform_int_distribution<int> distribution(0,sizeof(node_t)/sizeofPtr);
 
@@ -745,13 +725,13 @@ numNodes/=kScale; //Since we are only touching even nodes.
 			void** node=reinterpret_cast<void**>(&nodes[0]);
 			void** next;
 			for(; i<numNodes-1; i++){
-				//Add a random offset to the base location of the next page.
+				//在下一页的基地址上添加一个随机偏移。
 				auto offset=distribution(ran32);
-					//64B cacheline means 6 bits of address, holds 8 pointers,
-					// so 3 lower bits masked.
+					//64B 缓存行占用 6 位地址，可容纳 8 个指针，
+					// 因此屏蔽低 3 位。
 					const auto kMask=(-1L)<<3;
 					offset=offset&kMask;
-//Why are we doing this masking?
+//为什么要做这个掩码操作？
 				next=reinterpret_cast<void**>( &nodes[i+1]) +offset;
 				*node=next;
 				node=next;
@@ -760,8 +740,8 @@ numNodes/=kScale; //Since we are only touching even nodes.
 			}break;
 
 		case kRandomTLBOffsetPermuted:{
-			//Forces a random offset within a page.
-			//To test linear access of TLBs without stressing cache associativity.
+			//强制在页内使用随机偏移。
+			//用于在不给缓存组相联度造成压力的情况下测试 TLB 的线性访问。
 			std::mt19937 ran32;
 			uint kNumOffsets=sizeof(node_t)/sizeofPtr;
 			std::vector<uint64_t> offsets(kNumOffsets);
@@ -774,13 +754,13 @@ numNodes/=kScale; //Since we are only touching even nodes.
 			void** node=reinterpret_cast<void**>(&nodes[0]);
 			void** next;
 			for(; i<numNodes-1; i++){
-				//Add a random offset to the base location of the next page.
+				//在下一页的基地址上添加一个随机偏移。
 				auto offset=offsets[i%kNumOffsets];
-					//64B cacheline means 6 bits of address, holds 8 pointers,
-					// so 3 lower bits masked.
+					//64B 缓存行占用 6 位地址，可容纳 8 个指针，
+					// 因此屏蔽低 3 位。
 					const auto kMask=(-1)<<3;
 					offset=offset&kMask;
-//Why are we doing this masking?
+//为什么要做这个掩码操作？
 				next=reinterpret_cast<void**>( &nodes[i+1]) +offset;
 				*node=next;
 				node=next;
@@ -790,7 +770,7 @@ numNodes/=kScale; //Since we are only touching even nodes.
 		//.....................................................................
 
 		case kFullRandom:{
-			//Create a shuffle of indices 1..numNodes-1;
+			//生成 1..numNodes-1 索引的随机排列；
 			std::mt19937 ran32;
 			std::vector<uint64_t> indices(numNodes-1);
 			std::generate( indices.begin(), indices.end(),
@@ -799,7 +779,7 @@ numNodes/=kScale; //Since we are only touching even nodes.
 			std::shuffle(indices.begin(), indices.end(), ran32);
 
 			uint64_t ix=0, nix=0;
-			//loop over nodes
+			//遍历所有节点
 			for(auto j=0; j<numNodes-1; j++){
 				nix=indices[j];
 				nodes[ix].next=&nodes[nix];
@@ -973,40 +953,31 @@ numNodes/=kScale; //Since we are only touching even nodes.
 //=============================================================================
 
 /*
-I wrote this file as an experiment in using templated sizes for the
-variable-sized Nodes. The experiment was only partially successful; the
-templating made it easy to write a lot of repetitive code, but also revealed
-some horrible limitations that can only partially be resolved below by use of
-macros.
+我写这个文件是为了做一次实验：使用模板参数来指定可变大小节点（Node）的尺寸。
+这次实验只算部分成功；模板确实让编写大量重复代码变得容易，但也暴露出一些
+糟糕的局限性，下面只能借助宏（macro）来部分缓解。
 
-The most obvious problem is that there is no way to "loop over" a template
-form, filling variant sizes (or for that matter variant types) into the
-template.
-(We see the exact same problem in the Bandwidth tests, where we can't loop
-over templated array sizes, which we have to solve in the same way, via
-macro madness...)
+最明显的问题是：没有办法“循环遍历”一种模板形式，从而将不同的大小
+（或不同的类型）填入模板参数中。
+（我们在带宽测试中也遇到了完全相同的问题：无法遍历模板化的数组大小，
+只能用同样的方式——靠“宏魔法”来解决……）
 
-This then propagates on to an inability (without going mad!) to construct
-variant objects from the templates. For example I can't create an array
-holding my different templated TestData structures below, to allow for easy
-looping over that array.
+这进一步导致无法（在不发疯的前提下）从这些模板构造出变体对象数组。
+例如，我无法创建一个数组来存放下面各种不同模板实例化的 TestData 结构，
+从而方便地遍历该数组。
 
-Obviously what I want to do feels strange and unnatural if you insist that
-templates correspond to absolutely different types. But it should be obvious,
-in the context in which I am doing things, that treating all my variantly
-sized Nodes (and their follow-on TestData's and suchlike) as the same 'type
-of thing' that one might want to aggregate in an array is not a crazy desire.
+如果你坚持认为模板就对应着完全不同的类型，那么我想做的事情显然显得古怪
+而不自然。但结合我当前的上下文来看，把所有不同大小的 Node（以及它们衍生出的
+TestData 等）视为同一“类事物”并希望把它们放进同一个数组里，并不是什么疯狂的需求。
 
-If I were to do it again, I'd probably build the common framework for variously
-sized nodes on something like a set of macros. It's a shame that, 30 yrs of C++
-tech, and the too still isn't a better solution than the 1970s C preprocessor,
-but that is the reality.
+如果能重来一次，我可能会基于一组宏之类的机制来构建这些可变大小节点的通用框架。
+真遗憾，C++ 发展了 30 年，至今仍没有比 1970 年代 C 预处理器更好的方案，
+但现实就是如此。
 
-Oh well, maybe in C++30.
+算了，也许 C++30 会解决吧。
 
-A second fun consequence is, given how wild I went with templates (corresponding
-to many many different node size variants!) this file takes a distressingly long
-time to compile...
+第二个有趣的后果是：鉴于我在模板上用得太狂野了（对应着许许多多不同节点大小
+的变体！），这个文件的编译时间长得令人抓狂……
 */
 
 #define PLS PerformLatencyStruct< Node<nodeSizeInB> >
@@ -1030,15 +1001,15 @@ template <uint nodeSizeInB>
 	    boxSizeInB(boxSizeInB){;};
 };
 
-#pragma mark - TEST PARAMETERS
+#pragma mark - 测试参数
 //-----------------------------------------------------------------------------
-//Small nodes -- baseline and cache tests: kLatency8B_Probe
+//小节点 —— 基准测试与缓存测试：kLatency8B_Probe
 #define sz sizeofPtr
 #define PLSX PerformLatencyStruct< Node<sz> >
 static const vector< TestData<sizeofPtr> > tests1={
-/* A quick and dirty version of these tests below was used to probe how well the
-stride prefetcher handled multiple streams, sometimes with varying stride.
-Could probably be cleaned up in multiple ways to reveal more information.
+/* 下面这组临时拼凑的快速测试用于探测步长预取器（stride prefetcher）
+在面对多条访存流（有时步长还会变化）时的表现。
+未来可以从多方面加以整理，以揭示更多微架构信息。
 
   {&PLSX::TestTraversal2, "Linear IncreasingM 2x", kLinearIncreasing2M,
     64},
@@ -1097,7 +1068,7 @@ static const vector< TestData<sz> > tests4={
 #undef PLSX
 
 //.............................................................................
-//Test linear prefetchers: kLatencyStride_Probe
+//测试线性预取器：kLatencyStride_Probe
 
 #define sz 63
 #define PLSX PerformLatencyStruct< Node<sz> >
@@ -1308,9 +1279,9 @@ static const vector< TestData<sz> > tests65152P={
 #undef sz
 #undef PLSX
 
-//L1 Structure Tests
+//L1 结构测试
 //.............................................................................
-//L1 Capacity
+//L1 容量
 #define sz 8_B
 #define PLSX PerformLatencyStruct< Node<sz> >
 static const vector< TestData<sz> > tests8Ca={
@@ -1320,7 +1291,7 @@ static const vector< TestData<sz> > tests8Ca={
 #undef sz
 #undef PLSX
 
-//L1 Address Capacity
+//L1 地址容量
 #define sz (3*32_B)
 #define PLSX PerformLatencyStruct< Node<sz> >
 static const vector< TestData<sz> > tests32Li={
@@ -1358,7 +1329,7 @@ static const vector< TestData<sz> > tests256Li={
 #undef PLSX
 
 //.............................................................................
-//L1 Associativity
+//L1 组相联度
 /*
 #define sz 128_kiB
 #define PLSX PerformLatencyStruct< Node<sz> >
@@ -1427,7 +1398,7 @@ static const vector< TestData<sz> > tests512C={
 */
 
 //.............................................................................
-//L1 Sectoring
+//L1 分段（Sectoring）
 
 #define sectoringTests(traversalPattern, name)								\
 	{&PLSX::TestTraversal, name " box512K",									\
@@ -1558,7 +1529,7 @@ static const vector< TestData<sz> > tests256C={
 #undef PLSX
 
 //.............................................................................
-//TLB tests: kLatencyTLB_Probe
+//TLB 测试：kLatencyTLB_Probe
 
 #define sz sizeofPage16K
 #define PLSX PerformLatencyStruct< Node<sz> >
@@ -1670,8 +1641,7 @@ static const vector< TestData<sz> > tests512K64={
 #undef sz
 #undef PLSX
 
-/* Sizes that we not dropped as irrelevant once I figured out the
-overall structure of the system.
+/* 在我搞清楚系统的整体结构后，下面这些尺寸被认定为无关并弃用。
 #define sz sizeofPage4K64
 #define PLSX PerformLatencyStruct< Node<sz> >
 static const vector< TestData<sz> > tests4K64={
@@ -2201,7 +2171,7 @@ static const vector< TestData<sz> > tests256={
 #undef PLSX
 */
 //.............................................................................
-//Primary latency tests
+//主要延迟测试
 
 #if 00000
 #define sz sizeofCacheLine64
@@ -2294,15 +2264,15 @@ template <uint nodeSizeInB>
 		  testData.lowerNumNodes, testData.upperNumNodes, nodeSizeInB);
 		DepthVector  dV;
 		CyclesVector cyclesV;
-//loop over region sizes
+//遍历不同的内存区域大小
 	for(auto& nodes_ic:nV){
 		auto numNodes=nodes_ic.first;
 		auto ic      =nodes_ic.second;
 		auto pls=new PLS(numNodes,
 		  testData.traversalPattern, testData.boxSizeInB);
 //cout << pls->numNodes;
-//loop over outer cycle count (averaging) and
-//          inner cycle count (amortize perfmon overhead)
+//遍历外层循环次数（取平均）以及
+//    内层循环次数（均摊性能监控开销）
 		CycleAverager cycleAverager(1, kFastMode?1:3);
 		cyclesV.push_back(scalePair( cycleAverager([=](){
 				std::invoke( testData.fn, pls, pls->numNodes*ic );
@@ -2317,18 +2287,18 @@ template <uint nodeSizeInB>
 	};
 };
 
-//\\\-- add div delay to see if the prefetchers can be faster
-//\\\-- add random offset for TLB thrash
+//\\\-- 添加 div 延迟，看看预取器是否能跑得更快
+//\\\-- 添加随机偏移以引发 TLB 抖动（thrash）
 
 /*
-for stride prefetch, try node sizes 63, 64
+对于步长预取（stride prefetch），尝试节点大小 63, 64
 127, 128
 16K+128
 32K+128, ...
-(and backwards?)
+（以及反向遍历？）
 
-for region prefetch, try smaller regions and larger
-1M, 256K, 64k only prefetches to L2?
+对于区域预取（region prefetch），尝试更小和更大的区域
+1M, 256K, 64k 是否仅预取到 L2？
 */
 
 void PerformLatencyProbe(ProbeType probeType){
@@ -2344,17 +2314,17 @@ void PerformLatencyProbe(ProbeType probeType){
 	    <<endl;
 
 	if(probeType==kLatency8B_Probe || probeType==kLatencyAll_Probe){
-		//In-cache pointer chasing, and linear prefetching
+		//缓存内指针追逐（pointer chasing）及线性预取
 		cout<<hLine<<endl
 		  <<"Using 8B-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPtr>(tests1);
 
-		//Variant pointer chasing, with a payload
+		//带负载（payload）的指针追逐变体
 		cout<<hLine<<endl
 		  <<"Using 32B-sized node (to test payload reductions)"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPtr4>(tests4);
 
-/* Initial tests used to orient myself, before I was sure of the cache line length
+/* 最初用于摸清情况的测试，写于确认缓存行长度之前
 		cout<<hLine<<endl
 		  <<"Using 512B-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<512>(tests512C);
@@ -2374,7 +2344,7 @@ void PerformLatencyProbe(ProbeType probeType){
 	}
 
 	if(probeType==kLatencyStride_Probe || probeType==kLatencyAll_Probe){
-		//Test stride prefetchers
+		//测试步长预取器
 		cout<<hLine<<endl
 		  <<"Using 63B-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<63>(tests63P);
@@ -2454,34 +2424,34 @@ void PerformLatencyProbe(ProbeType probeType){
 
 
 	if(probeType==kLatencyTLB_Probe || probeType==kLatencyAll_Probe){
-/* Again temporary tests till we validated the page size
-		//Testing TLB behavior (assuming 4KiB+64 page)
+/* 同样是临时测试，直到我们验证了页面大小
+		//测试 TLB 行为（假设 4KiB+64 页面）
 		cout<<hLine<<endl
 		  <<"Using 4kiB+64 sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPage4K64>(tests4K64);
 
-		//Testing TLB behavior (assuming 12KiB+64 page)
+		//测试 TLB 行为（假设 12KiB+64 页面）
 		cout<<hLine<<endl
 		  <<"Using 12kiB+64 sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPage12K64>(tests12K64);
 
-		//Testing TLB behavior (assuming 32KiB+64 page)
+		//测试 TLB 行为（假设 32KiB+64 页面）
 		cout<<hLine<<endl
 		  <<"Using 32kiB+64 sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPage32K64>(tests32K64);
 */
 
-		//Testing TLB behavior
+		//测试 TLB 行为
 		cout<<hLine<<endl
 		  <<"Using 16kiB sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPage16K>(tests16K);
 
-		//Testing TLB behavior (using 16kiB+64 )
+		//测试 TLB 行为（使用 16kiB+64）
 		cout<<hLine<<endl
 		  <<"Using 16kiB+64 sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPage16K64>(tests16K64);
 
-		//Testing TLB behavior (assuming 8KiB+64 page)
+		//测试 TLB 行为（假设 8KiB+64 页面）
 		cout<<hLine<<endl
 		  <<"Using 8kiB+64 sized node"<<endl<<endl;
 		PerformLatencyProbeReally<sizeofPage8K64>(tests8K64);
@@ -2508,18 +2478,18 @@ void PerformLatencyProbe(ProbeType probeType){
 	}
 
 	if(0 /*probeType==kL1CacheStructure_Probe || probeType==kLatencyAll_Probe*/){
-/* These basically confirm what we've concluded by other means
-- The L1 capacity is 128K, made up of 2048 lines each 64B in length
-- At the most naive level the cache looks 8-way, but as we've seen
-there are so many complications there that code to test these details
-(exactly how are ways hashed, how many physical address bits are mixed in)
-needs to be a lot more sophisticated.
-		//L1 Capacity Test
+/* 这些测试基本印证了我们通过其他手段得出的结论
+- L1 容量为 128K，由 2048 个长度为 64B 的缓存行组成
+- 在最粗浅的层面上，该缓存看起来像 8 路组相联，但正如我们所见，
+其中存在许多复杂细节，要想测出这些细节
+（具体如何对路进行哈希、混入了多少物理地址位），
+代码需要写得精细得多。
+		//L1 容量测试
 		cout<<hLine<<endl<<"L1 Capacity Tests"<<endl
 		  <<"Using 8B-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<8_B>(tests8Ca);
 
-		//L1 Line Length Tests
+		//L1 缓存行长度测试
 		cout<<hLine<<endl<<"L1 Line Length Tests"<<endl
 		  <<"Using (3*)32B-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<3*32_B>(tests32Li);
@@ -2530,7 +2500,7 @@ needs to be a lot more sophisticated.
 		  <<"Using (3*)128B-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<3*128_B>(tests128Li);
 
-		//L1 Associativity Tests
+		//L1 组相联度测试
 		cout<<hLine<<endl<<"L1 Associativity Tests"<<endl
 		  <<"Using 32kiB-sized node"<<endl<<endl;
 		PerformLatencyProbeReally<32_kiB>(tests32KA);
@@ -2542,7 +2512,7 @@ needs to be a lot more sophisticated.
 		PerformLatencyProbeReally<8_kiB>(tests8KA);
 */
 
-//L1 Sectoring tests
+//L1 分段测试
 	cout<<hLine<<endl<<"L1 Sectoring Tests"<<endl
 	  <<"Using 32B-sized node"<<endl<<endl;
 	PerformLatencyProbeReally<32>(tests32C);

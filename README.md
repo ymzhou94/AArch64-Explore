@@ -1,48 +1,70 @@
-# AArch64-ExploreExploration of Apple CPUs
-What's new for 9.21?
+# AArch64-Explore：Apple CPU 与芯片架构深度探索（中文版）
 
-Fixed many tables and graphs in volume 2 which extended past the edge of the page, so could not be read. 
-A few minor corrections, grammar fixes in some other volumes. 
+> 本分支（`zh-CN`）为 [AArch64-Explore](https://github.com/ymzhou94/AArch64-Explore) 的全量中文化版本，包含中文化后的 `README.md`、`XCode Notes`、C++ 探测工具注释，以及基于全部 8 卷原始 PDF 提取并完整翻译的图文并茂中文 Markdown 文档（共 1,681 页、834 幅图表）。
 
+## 中文技术文档目录
 
-What's new for 9.2?
+| 卷号 | 中文标题 | 原始文件 | 页数 | 图表数 | 在线阅读 |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| 第一卷 | M1 CPU 微架构解析 | `vol1 M1 Explainer.nb.pdf` | 227 | 89 | [进入目录](docs/vol1-m1-explainer/README.md) |
+| 第二卷 | 访存子系统、缓存与内存 | `vol2 Memory.nb.pdf` | 243 | 119 | [进入目录](docs/vol2-memory/README.md) |
+| 第三卷 | SoC 架构与专利分析 | `vol3 SoC.nb.pdf` | 296 | 98 | [进入目录](docs/vol3-soc/README.md) |
+| 第四卷 | 取指前端与分支预测 | `vol4 Instruction Fetch.nb.pdf` | 108 | 29 | [进入目录](docs/vol4-instruction-fetch/README.md) |
+| 第五卷 | 封装与芯片工艺 | `vol5 Packaging.nb.pdf` | 46 | 73 | [进入目录](docs/vol5-packaging/README.md) |
+| 第六卷 | Apple GPU 架构 | `vol6 GPU.nb.pdf` | 385 | 176 | [进入目录](docs/vol6-gpu/README.md) |
+| 第七卷 | Apple 神经网络引擎（ANE） | `vol7 ANE.nb.pdf` | 122 | 101 | [进入目录](docs/vol7-ane/README.md) |
+| 第八卷 | M1 之后的架构演进（M2–M4） | `Vol8 Updates since the M1.nb.pdf` | 254 | 149 | [进入目录](docs/vol8-updates-since-m1/README.md) |
 
-vol 6 - GPU
+---
 
-vol 7 - ANE
+## 更新日志
 
-vol 1 - 100 pages added giving differences from M1 to M4
+### v0.9.21 新增内容
+- 修复了第二卷中大量超出页面边缘而无法阅读的表格与图表。
+- 对其他各卷做了少量勘误与语法修正。
 
-misc minor changes in the other volumes
+### v0.9.2 新增内容
+- 第六卷：GPU
+- 第七卷：ANE（Apple 神经网络引擎）
+- 第一卷：新增 100 页内容，介绍从 M1 到 M4 的差异（后续版本已独立整理至第八卷）
+- 其他各卷的若干细微修订
 
-======================================================
+---
 
-This code is provided for the benefit of others who also want to explore the M1 and subsequent Apple CPUs. Be aware that it is provided as a toolbox from which you can create your own experiments, not as a standalone binary to run blindly! By examining the code you will see how to set up the performance counters, force code to run on a P-core, and JIT a block of assembly which can then be executed.
+## 项目说明
 
-== Basic Infrastructure == None of this infrastructure is my own! Dougall Johnson wrote most of it, I simply adapted it to my purposes (eg wrapping much of it in C++ to hide a lot of syntactic nonsense, to allow for easier use in my code).
+本仓库代码旨在帮助其他同样希望探索 M1 及后续 Apple CPU 的研究者。请注意，它是一个用于构建自定义实验的**工具箱（Toolbox）**，而不是一个拿来就能盲目运行的独立二进制程序！通过阅读代码，你可以了解如何配置性能计数器（PMU）、强制代码在性能核心（P-core）上运行，以及动态 JIT 生成并执行一段汇编代码块。
 
-The primary contribution I've made is to the program counter/timer code. On the plus side, this is all nicely encapsulated in a single object that captures all the program counters (and real time ns) and calculates various types of averages, maxima, and minima, behind the scenes, along with adequate (not great, but adequate) machinery for printing this out. But on the negative side, I never even attempted to abstract the configuration of the program counters. I found myself modifying these so infrequently that every time I just changed the initialization code that sets them up. This is a serious limitation, as I found it once I became comfortable with the program counters and found myself wanting to make "just one small change, just for this run". Given that some statistics can only be captured by some counters, fixing this at an optimal level of abstraction is not easy! Ideally one would like to just pass in a list of statistics of interest, have the code figure out the assignment of each statistic to an appropriate counter, and also set up a printing scheme that will provide correct headings for data printout. This was more than I was ever willing to take on.
+### 基础架构（Basic Infrastructure）
+这些基础设施并非我本人原创，其中绝大部分由 Dougall Johnson 编写，我只是根据自身需求做了适配（例如用 C++ 对其进行了封装，隐藏了许多繁琐的底层语法细节，以便在我的代码中更方便地调用）。
 
-== C++ Probe Code == The C++ probes (bandwidth and latency) are written in a style that makes aggressive use of templates. They are my third or fourth versions of this code, attempting, of course, to compress multiple tests into the smallest amount of repeated code; but they remain, IMHO, far from satisfactory. I was forced to resort to macros (macros!!!) to achieve some tasks, and to massive semi-duplication of the templated outlines (largely because C++ does not provide any sort of "loop instantiating templates within this set" construct. This might seem like a crazy construct -- who wants to loop over types? -- until you realize that C++ has an array template, and you may well want to iterate over multiple array sizes...)
+我的主要贡献在于性能计数器/计时器代码。好的一面是，这部分逻辑都很好地封装在单个对象中，能够在后台捕获全部性能计数器（以及纳秒级真实时间），并自动计算各类平均值、最大值和最小值，同时附带了一套够用（算不上优雅，但够用）的打印机制。不好的一面是，我从未尝试对性能计数器的配置做抽象。因为我修改这些配置的频率很低，每次都是直接改初始化代码。后来当我熟练掌握性能计数器，开始频繁产生“就这一次运行，稍微改一下配置”的想法时，这个局限性就变得很明显了。由于某些统计事件只能由特定的计数器捕获，想要设计出一套最优抽象并不容易！理想情况下，用户只需传入关心的统计项列表，代码就能自动将每个统计项分配到合适的计数器，并设置好对应的数据打印表头——但这超出了我愿意投入的精力范围。
 
-So, feel free to modify the code as you wish. You can probably (in hindsight, seeing all the things that have gone wrong with my structure) figure out a better framework, but don't attempt to do so until you at least understand how well my scheme works; for all the dumb macros and repetition, it actually does pack a lot of useful value into just a few lines.
+### C++ 探测代码（C++ Probe Code）
+C++ 探测代码（带宽与延迟测试）大量且激进地使用了模板（Templates）。它们已经是我重构的第三或第四个版本，初衷当然是将多个测试压缩进尽可能少的重复代码中；但平心而论，它们依然远未达到令人满意的程度。为了完成某些任务，我被迫使用了宏（竟然是宏！！！），而且模板框架中依然存在大量半重复代码（很大程度上是因为 C++ 缺乏“在指定集合内循环实例化模板”的语法结构。这听起来可能很疯狂——谁会想遍历类型？——直到你意识到 C++ 有数组模板，而你可能很想遍历多个数组尺寸……）。
 
-== Assembly Probe Code == I did most of the assembly probing with no clear plan in mind, writing a test, seeing what happened, modifying it, then later moving on to a new test. It was only towards the end of that work that I had a clear enough pattern in my mind as to what I was doing, repeatedly, that I attempted to codify it. So there are just a few assembly probes in place. You can build on that mechanism but (as with the C++ probes) it's sub-optimal! There's too much of having to update things in nine different places (define a new enum, add the enum to the dispatcher, define a new subclass, ...), so once again maybe you can figure out a way to restructure this into something much slicker using C++ magic?
+因此，欢迎按你的想法自由修改代码。事后诸葛亮地看，了解了当前结构踩过的坑之后，你大概率能设计出更好的框架；但在动手重构前，建议先充分理解这套方案的实际运作方式——尽管里面满是笨拙的宏和重复代码，它确实在寥寥数行内浓缩了相当多实用价值。
 
-=======================================================
+### 汇编探测代码（Assembly Probe Code）
+我在做大部分汇编探测时并没有清晰规划：写一个测试、观察结果、修改测试，然后转向下一个新测试。直到这项工作接近尾声时，脑海中才形成足够清晰的固定套路，于是尝试将其代码化。因此目前只沉淀了少量汇编探测。你可以在这套机制上继续扩展，但它（和 C++ 探测一样）同样不是最优解——经常需要在九个不同的地方同步修改（定义新枚举、把枚举加进分发器、定义新子类……），所以同样欢迎你用 C++ 魔法将其重构得更优雅！
 
-== The Results == I've split the previous (very unwieldy) PDF into three volumes.
+---
 
-Volume 1 is the cpu core. It's mostly unchanged from version 0.7, apart from minor corrections and editing.
+## 研究成果说明（The Results）
 
-Volume 2 is the load store unit, cache, and memory. This is essentially completely new. Almost everything about cache in version 0.7 was incorrect, based on trying to fit my results to invalid results (for cache line length, for maximum cache bandwidth, and so on) I'd seen on the internet. Once I ran my own tests for these values and discovered what they were (along with some insight into why others had got them so wrong) everything fell into place much more satisfactorily.
+我将之前那份过于庞大笨重的单本 PDF 拆分成了多卷（现已扩展至 8 卷，详见上方目录）：
 
-Volume 3 is the patent exploration stuff. I'm doing my best, but take it with a grain of salt; I've surely misinterpreted some things. The first half of this is substantially edited and cleaned up from version 0.7. The second half is still in the process of cleanup, but it seems enough people want a new release that that's the price we have to pay :-(
+- **第一卷（M1 CPU 微架构解析）**：聚焦 CPU 核心微架构。除少量勘误与文字润色外，基本延续了 v0.7 的核心内容。
+- **第二卷（访存子系统、缓存与内存）**：覆盖加载/存储单元（LSU）、各级缓存与内存子系统，基本属于全新重写。v0.7 中关于缓存的几乎所有结论都是错的——当时我试图把自己的测试结果硬凑到网上看到的错误数据（缓存行长度、最大缓存带宽等）上。当我亲自跑实验测出真实数值（并弄清楚别人为什么会测错）后，一切终于严丝合缝地对上了。
+- **第三卷（SoC 架构与专利分析）**：主要涵盖苹果专利探索与 SoC 架构分析。我已尽力做到准确，但阅读时请保持审慎，我肯定对其中的部分细节存在误解。前半部分相比 v0.7 经过了大幅编辑和清理，后半部分仍在持续整理中。
+- **第四卷至第八卷**：进一步深入覆盖取指前端（Instruction Fetch）、封装工艺（Packaging）、GPU、神经网络引擎（ANE）以及 M1 之后（M2–M4）的架构演进。
 
-Most people will simply want to read the PDFs. If you want to look at the Mathematica Notebooks, go ahead but to read them usefully you need to 
-(a) Hit the Enable Dynamic button at the top of the Notebook window. There is not much dynamic behavior, mainly the construction of the popup menu to allow you to jump around the (large!) notebook easily.
-(b) Choose "Evaluate Initialization Cells" from the Evaluation Menu. This will create all the various data structures, graphs, functions, etc in the notebook so that they will be live and can be interacted with.
-(c) (If necessary) ensure that the blue "Show Input Cells" is ticked so that you see the input for each graph or table. When creating the PDFs I hide the input, since PDF readers don't care about the technicalities of Mathematic input lines.
-(d) Most of the actual data has been "iconized" so that it's represented by a small Mathematica symbol rather than showing the entire (large) block of data. If you want to examine it, just Uniconize it (from the popup menu), or type in the symbol name in any open window. 
+### 阅读建议（PDF 与 Mathematica Notebook）
 
-Along with the three notebooks, I've also uploaded the SimulateQ notebook, used to create the simulations of various queue types (used when exploring the TLB and then the L1 cache). 
+大多数读者直接阅读本分支提供的中文 Markdown 文档或原版 PDF 即可。如果你希望亲自打开原始 Mathematica Notebook（`.nb`）进行交互式探索，需要执行以下步骤：
+1. 点击 Notebook 窗口顶部的 **Enable Dynamic（启用动态内容）** 按钮。文档中的动态交互并不多，主要用于构建顶部弹出式大纲菜单，方便在庞大的文档中快速跳转。
+2. 在 **Evaluation（计算）** 菜单中选择 **Evaluate Initialization Cells（计算初始化单元）**。这会加载笔记本中的全部数据结构、图表与函数，使其处于可交互的活跃状态。
+3. （如有需要）勾选蓝色的 **Show Input Cells（显示输入单元）** 复选框，即可查看每个图表或表格背后的输入代码。生成 PDF 时我隐藏了输入单元，因为阅读 PDF 的读者通常不关心 Mathematica 的具体输入语法。
+4. 大部分原始实验数据都做了 **Iconize（图标化）** 处理，以一个小巧的 Mathematica 符号代替冗长的原始数据块。如需查看完整数据，可在右键菜单中选择 **Uniconize（取消图标化）**，或在任意打开的窗口中输入该符号名称。
+
+除各卷主文档外，仓库还附带了 `SimulateQ.nb` 笔记本，用于构建各类队列的仿真模型（曾用于探索 TLB 与 L1 缓存行为）。

@@ -12,19 +12,17 @@
 //=============================================================================
 
 void* AllocateDataBuffer(size_t size, DataBufferType type){
-	//This is the size in bytes. For some purposes (eg if we are simply
-	// filling one entry per page) we may also want to calculate a separate
-	// entryCount.
+	// 这里的 size 单位为字节。对于某些用途（例如每页仅填充一个条目），
+	// 我们可能还需要单独计算 entryCount。
 	if(size==0) size=kDefaultDataBufferSize;
 	
-	//Note the apparently weird () below force the new to zero the array.
+	// 注意下面看似奇怪的 () 会强制 new 将数组初始化为零。
 	char* byteArray=new char[size](); //reinterpret_cast<char*>( calloc( size, sizeof(char) ));
 	if(byteArray==NULL){printf("AllocateDataBuffer failed."); exit(1);}
-	//Note that we never free[] this storge...
+	// 注意我们从不释放（free[]）这块内存...
 	
-	//Check that the buffer is page aligned.
-	// It should be, but if the memory allocator is changed, add some code here to force
-	// alignment.
+	// 检查缓冲区是否按页对齐。
+	// 默认应当已对齐，但如果更换了内存分配器，需要在此处添加强制对齐代码。
 	u_int64_t const k16kPageMask=(1<<14)-1;
 	assert( (reinterpret_cast<u_int64_t>(byteArray)&k16kPageMask) ==0 );
 	
@@ -32,8 +30,8 @@ void* AllocateDataBuffer(size_t size, DataBufferType type){
 	case kZeroFill:
 		break;
 	default:
-//do I care about buffer types and variable sizes? I think all that work I am actually doing
-// elsewhere in C++ not asm.
+// 真的需要关心缓冲区类型和可变大小吗？我记得这些工作实际上都是在
+// 其他 C++ 文件而非汇编中完成的。
 		printf("AllocateDataBuffer unexpected buffer type");
 		exit(1);
 	}

@@ -1,37 +1,36 @@
 /*
- * Adapted by D. Lemire
- * From:
+ * 由 D. Lemire 改编
+ * 源自：
  * Duc Tri Nguyen (CERG GMU)
- * From:
+ * 源自：
  * Dougall Johnson
  * https://gist.github.com/dougallj/5bafb113492047c865c0c8cfbc930155#file-m1_robsize-c-L390
  *
  */
 //.............................................................................
-#pragma mark Introduction
+#pragma mark 简介
 /*
-	This code is a lot messier than one might like because it ultimately
-	(a) has to link into a private Apple dylib
-	(b) has to create externally usable function prototype reaching into that dylib.
+	这段代码比预想的要杂乱得多，因为归根结底它必须：
+	(a) 链接到一个 Apple 私有动态库（dylib）
+	(b) 创建可从外部调用、并指向该动态库内部的函数原型。
 	
-	The first KPERF_LIST stuff provides us with the prototypes.
-	The second (very similar) KPERF_LIST stuff links into the dylib.
+	第一组 KPERF_LIST 宏为我们提供函数原型声明。
+	第二组（非常类似的）KPERF_LIST 宏负责链接到该动态库中的符号。
 	
-	The flow is that at startup external code calls
-	setup_performance_counters() which
-	- forces us to a P core
-	- hooks into the counters dylib
-	- configures the counters
+	执行流程为：在启动时，外部代码调用 setup_performance_counters()，它会：
+	- 将线程强制调度到 P-core 上运行
+	- 挂载到性能计数器动态库（dylib）
+	- 配置性能计数器
 
-	The only part of this process of interest is configuring the counters.
-	As of M1 there are ten counters in total, of which two are fixed, eight
-	configurable. Each configurable counter is set to a counter event.
-	Some events can only be captured by some counters, not others.
+	整个过程中唯一值得关注的部分是配置计数器。
+	从 M1 开始总共有十个计数器，其中两个是固定功能的，八个是可配置的。
+	每个可配置计数器都会被设置用于统计某一个计数器事件。
+	部分事件只能由特定的计数器捕获，而不能由其他计数器捕获。
 	
-	Counters can be configured to capture different exception levels.
-	We only want to capture events in user-level 64-bit code (no OS events!)
+	计数器可以配置为捕获不同的异常级别（exception levels）。
+	我们只希望捕获用户态 64 位代码中的事件（不包含操作系统内核事件！）。
 	
-	The only call you should ever need to modify is MY_configure_rdtsc().
+	你唯一可能需要修改的调用是 MY_configure_rdtsc()。
 */
 //.............................................................................
 
@@ -47,13 +46,13 @@
 
 //=============================================================================
 
-//Declare the Performance Counter routines (since Apple does not provide a header).
+// 声明性能计数器相关例程（因为 Apple 未提供头文件）。
 #define F(ret, name, ...)                                                   	\
 typedef ret name##proc(__VA_ARGS__);											\
 static name##proc *name;
 
 #define KPERF_LIST                                                             	\
-	/* returnType, name, parameters */                                      	\
+	/* 返回类型, 名称, 参数列表 */                                         	\
 	F(int, kpc_get_counting, void)                                              \
   	F(int, kpc_force_all_ctrs_set, int)                                         \
   	F(int, kpc_set_counting, uint32_t)                                          \
@@ -68,7 +67,7 @@ static name##proc *name;
   	F(int, kpc_get_thread_counters, int, unsigned int, void *)
 KPERF_LIST
 
-//Now Define the routines (via expanding this, once we have the dylib)
+// 现在定义这些例程（在加载动态库后通过展开此宏完成绑定）
 #undef F
 #define F(ret, name, ...)                                                      	\
 	name=( name##proc*)(dlsym(kperf, #name) );                                  \
@@ -78,18 +77,18 @@ KPERF_LIST
   	}
 
 //-----------------------------------------------------------------------------
-#pragma mark Event Definitions
+#pragma mark 事件定义
 
-//This is a very partial list of events that can be counted.
-//Investigation of the others is on-going.
-//The most immediately useful events are
-// cycles -- has the obvious meaning. Always in [0].
-// retired -- counts *non-speculated* instructions. Always in [1].
+// 这是一个非常不完整的、可被计数的事件列表。
+// 对其他事件的调查仍在进行中。
+// 最直接有用的事件包括：
+//  cycles  -- 含义显而易见。始终位于索引 [0]。
+//  retired -- 统计*非推测执行*的已退休指令数。始终位于索引 [1]。
 #define CPMU_NONE 0
 #define CPMU_CORE_retired 		0x01
 #define CPMU_CORE_CYCLE 		0x02
 
-//INST_A64 counts A64 instructions decoded (so includes speculative, and before cracking/fusion)
+// INST_A64 统计已译码的 A64 指令数（因此包含推测执行的指令，且位于微操作拆分/融合之前）
 #define CPMU_INST_A64 0x8c
 #define CPMU_INST_BRANCH 0x8d
 #define CPMU_SYNC_DC_LOAD_MISS 0xbf
@@ -101,7 +100,7 @@ KPERF_LIST
 #define CPMU_FED_ITLB_MISS 0xd4
 //.............................................................................
 
-//We only want to capture user level 64-bit code events.
+// 我们只希望捕获用户态 64 位代码中的事件。
 #define CFGWORD_EL0A32EN_MASK (0x10000)
 #define CFGWORD_EL0A64EN_MASK (0x20000)
 #define CFGWORD_EL1EN_MASK (0x40000)
@@ -117,8 +116,8 @@ KPERF_LIST
 #define KPC_CLASS_POWER_MASK (1u << KPC_CLASS_POWER)
 #define KPC_CLASS_RAWPMU_MASK (1u << KPC_CLASS_RAWPMU)
 
-//Temporaily set mask to ALL exception levels to try to capture
-//anything, while I figure out the counters.
+// 临时将掩码设为所有异常级别（ALL exception levels），以便在我摸清这些计数器的期间
+// 尽可能捕获到任何事件。
 //#define CFGWORD_exceptionLevel_mask CFGWORD_EL0A64EN_MASK
 #define CFGWORD_exceptionLevel_mask CFGWORD_ALLMODES_MASK
 
@@ -130,16 +129,16 @@ KPERF_LIST
 //#define COUNTERS_COUNT 10
 #define CONFIG_COUNT    8
 
-//We define two parallel arrays
-// counters[01 2..9]
-// config  [01 2..9]
-//Elements [01] of counters are fixed as always cycles and retireds.
-//Elements [2..9] are configurable and need to be defined in config.
-//Doing things as below is the easiest way to preserve sanity.
-//We define two blocks of storage, along with three pointers
-// countersF(ixed)
-// countersC(onfigurable) and
-// configC(configurable)
+// 我们定义了两个并行数组
+//  counters[01 2..9]
+//  config  [01 2..9]
+// counters 的 [01] 元素固定始终为周期数（cycles）与已退休指令数（retireds）。
+// [2..9] 元素是可配置的，需要在 config 中进行定义。
+// 按如下方式组织是保持代码清晰、避免混乱的最简单方法。
+// 我们定义了两块存储区以及三个指针：
+//  countersF(ixed 固定计数器)
+//  countersC(onfigurable 可配置计数器) 以及
+//  configC(onfigurable 可配置项)
 uint64_t  g_countersA[COUNTERS_COUNT];
 uint64_t  g_configA  [COUNTERS_COUNT];
 uint64_t* g_countersF=g_countersA;
@@ -151,27 +150,27 @@ static void configure_rdtsc();
 static void default_configure_rdtsc(void);
 //=============================================================================
 
-//This is the external call for counter setup/initialization.
+// 这是用于设置/初始化性能计数器的外部接口。
 void setup_performance_counters(bool fUsePCore, int const* eventsArray){
 
-	//Step (1) Force the code onto P or E cores
+	// 步骤 (1) 将代码强制调度到 P-core 或 E-core 上运行
   	if(fUsePCore){
     	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
   	}else{
     	pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
   	}
 	
-	//Step (2) Initialize the performance counters.
+	// 步骤 (2) 初始化性能计数器。
   	init_rdtsc(eventsArray);
 }
 //-----------------------------------------------------------------------------
 
-//This is the external call to read the counters.
+// 这是用于读取性能计数器的外部接口。
 PerformanceCounters get_counters(void){
 
-	//One time initializatipons:
+	// 一次性初始化：
 
-	//Conversion factor between mach time and nanoseconds.
+	// Mach 时间单位与纳秒之间的换算系数。
 	static double kTBtoNS=0;
 	if(kTBtoNS==0){
 		mach_timebase_info_data_t timebase;
@@ -187,11 +186,11 @@ PerformanceCounters get_counters(void){
 	}
 	//...........................................................................
 
-	//Get the time stamp:
+	// 获取时间戳：
 	auto realtime_ns=mach_absolute_time()*kTBtoNS;
 	
-	//And the counter values.
-	//We don't bother error testing -- you need to heed the first time warning!
+	// 以及性能计数器数值。
+	// 此处不再做繁琐的错误检查——请务必留意首次调用时的警告信息！
 	auto error=kpc_get_thread_counters(0, COUNTERS_COUNT, g_countersA);
 	assert(error==0);
 
@@ -202,7 +201,7 @@ PerformanceCounters get_counters(void){
 static void init_rdtsc(int const* eventsArray){
 	static int fFirstTimeInitialization=true;
 	if(fFirstTimeInitialization){
-		//Step 1 - hook into the dylib
+		// 步骤 1 - 挂载到动态库（dylib）
 		static char kperfPath[]=
 		  "/System/Library/PrivateFrameworks/kperf.framework/Versions/A/kperf";
 		void* kperf=dlopen(kperfPath, RTLD_LAZY);
@@ -212,7 +211,7 @@ static void init_rdtsc(int const* eventsArray){
 		}
 		KPERF_LIST
 	
-		//Step 2 -validate that the performance counter hardware is as we expect.
+		// 步骤 2 - 验证性能计数器硬件规格是否符合预期。
 		if( kpc_get_counter_count(KPC_class_mask)!=COUNTERS_COUNT ){
 			printf("wrong fixed counters count\n");
 			return;
@@ -224,7 +223,7 @@ static void init_rdtsc(int const* eventsArray){
 		fFirstTimeInitialization=false;
 	}
 
-	//Step3 - configure the counters as we wish.
+	// 步骤 3 - 按我们的需求配置计数器。
 	if(eventsArray==NULL){
 		default_configure_rdtsc();
 	}else{
@@ -232,7 +231,7 @@ static void init_rdtsc(int const* eventsArray){
 			g_configC[i]=eventsArray[i];
 		}
 	}
-	//Set the exception level to the only case we care about.
+	// 将异常级别设为我们唯一关心的情形。
 	for(auto i=0; i<CONFIG_COUNT; i++){
 		g_configA[i]|=CFGWORD_exceptionLevel_mask;
 	}
@@ -241,9 +240,9 @@ static void init_rdtsc(int const* eventsArray){
 }
 //.............................................................................
 
-//It is common for one of these calls to fail the first time after an
-// OS or XCode update. Trying again gets rid of whatever the (security?) issue was.
-//Yay Apple.
+// 在 OS 或 Xcode 更新后，以下某次调用在首次运行时失败是很常见的现象。
+// 重试一次通常就能消除无论是什么原因导致的（安全性？）问题。
+// 真是太感谢 Apple 了。
 static void configure_rdtsc(){
 	if( kpc_set_config(KPC_class_mask, g_configA) ){
 		printf("kpc_set_config failed\n");
@@ -263,7 +262,7 @@ static void configure_rdtsc(){
   	}
 }
 //=============================================================================
-//From /usr/share/kpep/a14.plist
+// 源自 /usr/share/kpep/a14.plist
 #define MAP_LDST_UOP 		125		//
 #define LD_UNIT_UOP			166		//
 #define INST_LDST			155		//5
@@ -277,14 +276,13 @@ static void configure_rdtsc(){
 
 #define ST_MEMORY_ORDER_VIOLATION_NONSPEC 196 //5,4,3
 
-//xxx fill this in with something useful
+// 待办（xxx）：在此填入更有用的默认配置
 static void default_configure_rdtsc(){
-	//We do not need to apply the CFGWORD_EL0A64EN_MASK, that will be
-	// automatically be applied later.
+	// 我们无需在此应用 CFGWORD_EL0A64EN_MASK，后续会自动统一加上。
 	
-	//These are the fixed configurations that we cannot modify.
-	//But note, it's unclear whether these count all cycles and retired,
-	// or honor some (unmodifiable) mask...
+	// 以下是我们无法修改的固定配置。
+	// 但请注意，目前尚不清楚它们是统计所有周期与已退休指令，
+	// 还是会遵循某种（不可修改的）掩码……
   	//g_configF[0] = CPMU_CORE_CYCLE;	| CFGWORD_EL0A64EN_MASK;
   	//g_configF[0] = CPMU_CORE_retired;	| CFGWORD_EL0A64EN_MASK;
 
@@ -305,7 +303,7 @@ pair<double, double> CycleAverager::operator()(std::function<void(void)> probe){
 	auto outerCount=this->outerCount;
 	PerformanceCounters pc, min(DBL_MAX), max(0.0), sum(0.0);
 
-	//Execute once to set up caches, predictors, etc.
+	// 先执行一次以预热缓存、分支预测器等微架构状态。
 	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 			probe();
 
@@ -347,7 +345,7 @@ pair<counters_t, double> CycleAverager::operator()(std::function<void(void)> pro
 	auto outerCount=this->outerCount;
 	PerformanceCounters pc, min(DBL_MAX), max(0.0), sum(0.0);
 
-	//Execute once to set up caches, predictors, etc.
+	// 先执行一次以预热缓存、分支预测器等微架构状态。
 	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 			probe();
 
@@ -381,7 +379,7 @@ pair<counters_t, double> CycleAverager::operator()(std::function<void(void)> pro
 		case kMean: return pair(sum.valuesA, sum.realtime_ns);
 		case kMin:  return pair(min.valuesA, min.realtime_ns);
 		case kMax:  return pair(max.valuesA, max.realtime_ns);
-		default: 	exit(1); //Fixme
+		default: 	exit(1); // 待修复（Fixme）
 	}
 }
 

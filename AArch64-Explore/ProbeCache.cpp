@@ -2,7 +2,7 @@
 //  ProbeCache.cpp
 //  AArch64-Explore
 //
-//  Created by Maynard Handley on 10/28/21.
+//  由 Maynard Handley 创建于 10/28/21。
 //
 
 #include <algorithm>
@@ -16,44 +16,38 @@
 //=============================================================================
 
 /*
-The essential idea here is
-- we guess at the cache line length,
-- look at how it behaves, and
-- repeat till we get a length with consistent behavior.
-The second essential element is that you have to be sure that your critical
-path is absolutely critical, you cannot move any timing dependent operation
-out of the critical path because then it will be OoO'd away,
-Hence the entire benchmark is based on chasing linked pointers (and asuming
--- to be tested! -- that even CPU smarts cannot hide the essence of the
-operations.
+这里的核心思想是：
+- 猜测一个 cache line 长度，
+- 观察其行为表现，然后
+- 不断重复，直到找到行为表现一致的长度。
+第二个关键要素是，必须确保关键路径（critical path）是绝对关键的，
+不能将任何与时序相关的操作移出关键路径，否则它会被 OoO 乱序执行优化掉。
+因此，整个基准测试基于链表指针追逐（pointer chasing），并假设
+——这一点还需实测验证！——即便 CPU 再智能，也无法掩盖这些操作的本质开销。
 
-So assume that the linelength is 128B, and we guess a length of 128.
-For now, assume we have no data in cache, and prefetching.
-Then suppose we load [0] for the first line, then try to access the
-halfway element, [128/2]. The first access will cost L2 cycles, the second 3
-cycles, and if we repeat this for the next line, then the next, the total cost
-will be N*(L2+3).
+假设实际的 cache line 长度为 128B，而我们猜测的长度为 128。
+暂且假设缓存中没有任何数据，且存在预取（prefetching）。
+那么，如果我们先加载第一行的 [0]，再尝试访问半行位置的元素 [128/2]。
+第一次访问将耗费 L2 周期，第二次耗费 3 周期；如果我们对下一行、再下一行重复此过程，
+总开销将为 N*(L2+3)。
 
-Now suppose we guess a line length of 256 and try the same thing.
-Again the first access costs L2, but the second access, to [256/2] will also
-cost L2, because it references a different line, so the total cost will now be
-N*(L2+L2).
+现在假设我们猜测 cache line 长度为 256 并做同样的测试。
+同样，第一次访问耗费 L2 周期，但第二次对 [256/2] 的访问也将耗费 L2 周期，
+因为它引用了另一条不同的 cache line，因此此时的总开销将变为 N*(L2+L2)。
 
-But of course prefetching is an issue, as is cache reuse.
-So we need an additional level of sophistication.
+但当然，预取和缓存复用都是需要考虑的问题。
+因此，我们需要设计得更加精巧一些：
 
-(a) Rather than allocating one node the size of a line, we allocate two nodes
-each the size of half a line.
-(b) We link the nodes to form a chain. Each even node points to the companion
-half-line node (so we're loading [0] which points to [l/2]), and the half-
-line node points to a random even node.
-We do this foe enough lines to cover 1 MB, so much larger than L1 (but smaller
-than L2!), so that every [0] access is an L2 access.
+(a) 我们不直接分配一个完整 cache line 大小的节点，而是分配两个各占半行大小的节点。
+(b) 我们将这些节点链接成一条链。每个偶数节点指向与其配对的半行节点
+（也就是说，先加载 [0]，它指向 [l/2]），而该半行节点再指向一个随机的偶数节点。
+我们对足够多的行执行此操作以覆盖 1 MB 空间，这远大于 L1（但小于 L2！），
+从而保证每次 [0] 的访问都是一次 L2 访问。
 */
 
 static uint64_t kOne;
 
-//How many nodes to look up as we keep running around the chain over and over.
+// 在反复沿链表循环遍历时，需要查找的节点数量。
 static auto kNumTraversals=1_M;
 
 	enum CacheStyle {
@@ -103,7 +97,7 @@ template<size_t l>
 	static auto const kL2Bytes=1_MiB;
 	static auto const kNumNodes=kL2Bytes/sizeof(Node);
 	static auto const kNumLines=kNumNodes/2;
-	//Remember each node is a half line!
+	// 请记住，每个节点的大小是半条 cache line！
 
 	Node nodes[kNumNodes];
 
@@ -132,11 +126,10 @@ template<size_t l>
 */
 	//.........................................................................
 	PerformCacheStruct(CacheStyle cacheStyle){
-		//The footprint is all in the construction of the node linkages.
+		// 内存占用与访问模式完全体现在节点链接的构造过程中。
 
-	//silly nonsense to force a 1 that the compiler does not
-	// recognize and optimize away.
-	//fragile!
+	// 用来强制生成一个编译器无法识别并优化掉的 1 的小把戏。
+	// 很脆弱！
 		kOne=( (long)this^(long)this +1);
 
 
@@ -158,7 +151,7 @@ template<size_t l>
 	case kLinearIncreasingBlocked:{
 			auto kBlockNumLines=128_kiB/(l*2);
 			auto kNumBlocks=kNumLines/kBlockNumLines;
-//^^ should this be 1MB/128kB ???
+// ^^ 这里应该是 1MB/128kB 吗 ???
 			auto nodes=this->nodes;
 
 			for(auto k=0; k<kNumBlocks; k++){
@@ -178,7 +171,7 @@ template<size_t l>
 
 
 		case kFullRandom0Half:
-			//Create a shuffle of indices 1..kNumLines-1;
+			// 生成索引 1..kNumLines-1 的随机排列；
 			std::mt19937 ran32;
 			std::vector<uint64_t> indices(kNumLines-1);
 			std::generate(
@@ -195,7 +188,7 @@ template<size_t l>
 				ix=nix;
 			}
 
-			//link to the head, ie [0] of the next box.
+			// 链接回头部，即下一个块（box）的 [0]。
 			nodes[2*ix+0 ].next=&nodes[2*ix+1 ];
 			nodes[2*ix+1 ].next=&nodes[2*0 +0 ];
 		};
@@ -236,8 +229,8 @@ template<size_t l>
 };
 
 void PerformCacheProbe(){//BandwidthProbeData& bpd){
-//loop over tests
-//need to turn this into multiple calls -- can't loop over template instantiatons
+// 循环执行测试
+// 需要将其拆分为多次调用 —— 无法对模板实例化进行循环
 
 	{
 		CyclesVector  cycles;
@@ -307,11 +300,11 @@ void PerformCacheProbe(){//BandwidthProbeData& bpd){
 
 
 /*
-64;32 	 12	->19   (with divide)	(21+4 -> 17+4+4?
+64;32 	 12	->19   (带除法)	(21+4 -> 17+4+4?
 128;64	 17 ->25.x					(17+17? +8
 256;128	 17 ->25.x					(17+17? +8
-5 for additional
+额外开销为 5
 
-still 12 with or of head
+对 head 执行按位或（or）后仍然是 12
 
  */

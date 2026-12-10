@@ -17,32 +17,30 @@ using namespace std;
 #define kUsePCore	true
 //.............................................................................
 
-#pragma mark Introduction
+#pragma mark 简介
 /*
-	An obvious class for manipulating counter values.
-	The basic elements we want are
-	- subtraction (of values before and after the code being benchmarked)
-	- add (to sum successive values for a mean)
-	- min and max
+	用于操作计数器值的直观封装类。
+	我们所需的基本操作包括：
+	- 减法（计算被测基准代码执行前后的差值）
+	- 加法（累加连续多次测量值以求平均值）
+	- 最小值与最大值
 	
-	We keep the counter values as a raw array so that we can use this same
-	code no matter how we modify the counter configuration.
+	我们将计数器值保存在原始数组中，从而无论如何修改计数器配置，
+	都能复用同一套代码。
 	
-	The one piece of configuration that is required is in the stream out, <<,
-	where you may constantly want to modify exactly what is being output
-	and how it is formatted.
+	唯一需要随配置调整的部分是流输出运算符 <<，
+	你可能需要频繁修改具体要输出的内容及其格式。
 	
-	Believe me, treating every counter and time as a double, not a uint64,
-	and performing the conversion once at read time is *by far* the best
-	way to do things. Anything else is zo much more painful!
+	相信我，将所有计数器和时间都作为 double 而非 uint64 处理，
+	并在读取时一次性完成转换，*绝对*是最优的做法。其他任何方式都会痛苦得多！
 */
 //=============================================================================
 
-//Aesthetically this is sub-optimal!
-//We should be distinguishing between point values (a single reading of counters
-// or timestamps) and durations (differences between point values).
-//-= is only relevant to point values; += and/ only to durations.
-//One day I'll clean this up.
+//从设计美感上看，这样写还不够理想！
+//我们本应区分点值（单次读取的计数器或时间戳）
+//与差值（两个点值之间的差）。
+//-= 仅适用于点值；+= 和 / 仅适用于差值。
+//有空我会把这里整理清楚。
 
 struct counters_t:array<double, COUNTERS_COUNT>{
 	counters_t(double* ptr){
@@ -85,8 +83,8 @@ struct PerformanceCounters{
 
 
 	//...........................................................................
-	//Yes this is actually the negative of "-=".
-	//So sue me; this is much more useful!
+	//是的，这实际上是 "-=" 的相反操作（用 other 减去当前值）。
+	//尽管吐槽吧，但这在实际使用中方便得多！
 	inline PerformanceCounters& operator-=(const PerformanceCounters& other){
 		for(auto i=0; i<COUNTERS_COUNT; i++){
 			valuesA[i]=other.valuesA[i]-valuesA[i];
@@ -102,7 +100,7 @@ struct PerformanceCounters{
     	return *this;
   	}
 
-	//min
+	//最小值
 	inline PerformanceCounters& operator&=(const PerformanceCounters& other){
 		for(auto i=0; i<COUNTERS_COUNT; i++){
 			valuesA[i]=std::min(valuesA[i], other.valuesA[i]);
@@ -110,7 +108,7 @@ struct PerformanceCounters{
 		realtime_ns=std::min(realtime_ns, other.realtime_ns);
     	return *this;
   	}
-	//max
+	//最大值
 	inline PerformanceCounters& operator|=(const PerformanceCounters& other){
 		for(auto i=0; i<COUNTERS_COUNT; i++){
 			valuesA[i]=std::max(valuesA[i], other.valuesA[i]);
@@ -141,9 +139,9 @@ struct PerformanceCounters{
 };
 //.............................................................................
 
-//Note this inline (like all the inlines) is not for optimization so much as
-// to work around C++'s one definition rule and thus bypass linker complaints.
-//Alternative is we have to move the function out of a header to a C++ file.
+//注意这里的 inline（与所有其他 inline 一样）主要不是为了优化，
+//而是为了绕过 C++ 的单一定义规则（ODR），避免链接器报错。
+//否则就必须把函数从头文件移到 C++ 源文件中。
 inline std::ostream& operator<<(std::ostream& os, PerformanceCounters const& other){
 /*
 	return os<<fixed<<setprecision(8)<<setw(4)
@@ -166,9 +164,8 @@ extern PerformanceCounters get_counters(void);
 
 //=============================================================================
 
-//The above is the basic stuff and can probably be reimagined in C without drama.
-//Below we use C++ magic to create convenience syntax for various common
-// operations.
+//以上是基础功能，用 C 语言重写应该也能轻松实现。
+//下面我们利用 C++ 特性，为各种常用操作提供便捷的语法封装。
 
 static int kCaptureAllCounters=0;
 struct CycleAverager{
@@ -209,9 +206,8 @@ inline std::ostream& operator<<(std::ostream& os, CyclesVector const& cv){
 struct LengthCyclesVector:vector< pair<size_t, double> > {
 	LengthCyclesVector(LengthsVector& lv, CyclesVector& cv){
 		this->reserve( lv.size() );
-		//Yes, I should be able to use zip() here. But, in true C++ fashion, even
-		// though people have wanted that since before C++11, it's still not
-		// present in C++20.
+		//没错，这里本该可以直接用 zip() 的。但就像 C++ 一贯的风格那样，
+		//尽管大家早在 C++11 之前就想要这个特性了，直到 C++20 它依然缺席。
 		for(auto i=0; i<lv.size(); i++){
 			this->push_back(  pair(lv[i], cv[i])  );
 		}
@@ -232,7 +228,7 @@ inline std::ostream& operator<<(std::ostream& os, LengthCyclesVector const& lcv)
 }*/
 //=============================================================================
 
-//From /usr/share/kpep/a14.plist
+//来自 /usr/share/kpep/a14.plist
 #define MAP_LDST_UOP 		125		//
 #define LD_UNIT_UOP			166		//
 #define INST_LDST			155		//5
